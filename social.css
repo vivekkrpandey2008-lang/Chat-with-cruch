@@ -211,8 +211,8 @@ body :is(.brand-mark,.theme-btn,#dock button,#add,#dismiss,.reactions button,.ca
 #network #ig-gallery{padding:0;border:none}
 #items.tiles,#ig-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin:3px -10px 14px}
 #items.tiles .empty{grid-column:1/-1}
-#items .tile,#ig-grid a{display:block;padding:0;aspect-ratio:3/4;background:var(--wash);overflow:hidden}
-#items .tile img,#ig-grid a img{width:100%;height:100%;object-fit:cover;display:block;border-radius:0}
+#items .tile,#ig-grid button{display:block;padding:0;aspect-ratio:3/4;background:var(--wash);overflow:hidden}
+#items .tile img,#ig-grid button img{width:100%;height:100%;object-fit:cover;display:block;border-radius:0}
 #ig-state a{display:inline-block;margin:15px auto}
 #account #bio{border:none;background:var(--wash);color:inherit;font:400 16px var(--font);resize:vertical;border-radius:14px;padding:12px;margin-top:8px;width:100%}
 #post-view{margin:auto;padding:0;width:min(94%,510px);max-height:90dvh;background:var(--page);color:var(--ink);border:none;border-radius:22px}
@@ -269,3 +269,30 @@ body :is(.brand-mark,.theme-btn,#dock button,#add,#dismiss,.reactions button,.ca
 #ig-account .solid{text-align:center}
 #network #ig-account .ig-summary+button{color:#d44b52;font-size:14px}
 #network #ig-account button:disabled{opacity:.52;cursor:not-allowed}
+#network #find,#people header button{margin-left:auto;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--lens);box-shadow:var(--rim)}
+#network button.byline,#detail button.byline{text-align:left;padding-block:12px}
+.byline div small,#people small{display:block;color:var(--muted);margin-top:3px}
+#network #ig-grid button{position:relative;padding:0}
+#ig-grid button span{position:absolute;top:6px;right:6px;padding:3px 7px;background:#0009;color:white;border-radius:14px;font-size:11px}
+#detail strong.byline{min-height:64px}
+.slides{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;background:#111}
+.slides img{flex:0 0 100%;min-width:0;width:100%;height:56dvh;object-fit:contain;scroll-snap-align:start}
+.slide-controls{display:flex;align-items:center;justify-content:center;gap:18px;font-size:14px}
+#detail .slide-controls button{font-size:28px;width:46px;height:46px}
+#people{margin:auto;width:min(94%,510px);max-height:85dvh;padding:0 18px 22px;background:var(--page);color:var(--ink);border:1px solid var(--edge);border-radius:26px;overflow-wrap:anywhere}
+#people::backdrop{background:#0008;backdrop-filter:blur(8px)}
+#people header,#matches button,.member-info{display:flex;align-items:center;gap:14px;text-align:left}
+#people header{padding:14px 0;position:sticky;top:0;background:var(--page);z-index:1}
+#people h2{font-size:21px;margin:0}
+#people button,#term{border:none;color:inherit;background:none;font:inherit;cursor:pointer}
+#people #return-search{margin-left:0}
+#term,#member>button{width:100%;border-radius:16px;background:var(--wash);padding:13px}
+#term{cursor:text}
+#matches{margin-top:16px;min-height:170px;font-size:15px}
+#matches button{width:100%;padding:12px 0;border-bottom:1px solid var(--edge)}
+.member-info .face{width:74px;height:74px}
+.member-info strong{font-size:20px}
+#member p{margin:14px 0;white-space:pre-line}
+.member-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin:18px -12px}
+#people .tile{padding:0;aspect-ratio:3/4;overflow:hidden}
+.member-grid img{width:100%;height:100%;object-fit:cover;display:block}

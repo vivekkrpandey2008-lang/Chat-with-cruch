@@ -81,7 +81,7 @@
         <button id="back-create" type="button">Create a profile</button>
       </form>
       <div id="timeline" hidden>
-        <div class="section-head"><h1 id="section-title">Home</h1><button id="settings-open" hidden aria-label="Settings"><svg class="line" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button><button id="add" aria-label="New post"><svg class="line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button></div>
+        <div class="section-head"><h1 id="section-title">Home</h1><button id="find" aria-label="Search people"><svg class="line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button><button id="settings-open" hidden aria-label="Settings"><svg class="line" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button><button id="add" aria-label="New post"><svg class="line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button></div>
         <div id="identity" class="sheet" hidden></div>
         <div id="sources" hidden>
           <button data-source="posts"><svg class="line" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg>My posts</button>
@@ -118,6 +118,14 @@
       <button id="finish-key">I saved it</button>
     </section>
     <output id="settings-status" role="status"></output>
+  </dialog>
+  <dialog id="people" aria-labelledby="people-title">
+    <header><button id="return-search" hidden aria-label="Back to results">←</button><h2 id="people-title">Search people</h2><button id="exit-people" aria-label="Close">×</button></header>
+    <div id="lookup">
+      <input id="term" type="search" autocomplete="off" aria-label="Name or connected Instagram handle" placeholder="Name or @handle">
+      <div id="matches" aria-live="polite"></div>
+    </div>
+    <section id="member" hidden></section>
   </dialog>
   <dialog id="post-view"><form method="dialog"><button aria-label="Close post">×</button></form><div id="detail"></div></dialog>
   <dialog id="composer"><form id="publish">

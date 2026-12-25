@@ -126,7 +126,7 @@ module.exports = (app, pool, wss) => {
   app.get('/api/instagram/media',route(async(req,res)=>{
     const access=grants.get(hash(cookie(req,'social')||''));
     if(!req.me.connected||!access)return res.json({reconnect:true});
-    const params=new URLSearchParams({fields:'id,media_type,media_url,thumbnail_url,permalink,caption',limit:'18'});
+    const params=new URLSearchParams({fields:'media_type,media_product_type,media_url,caption,children{media_type,media_url}',limit:'18'});
     if(req.query.after)params.set('after',clean(req.query.after,2048));
     const response=await fetch(graphBase+access.account+'/media?'+params,{
       headers:{Authorization:'Bearer '+access.token},signal:AbortSignal.timeout(12000)
@@ -134,9 +134,13 @@ module.exports = (app, pool, wss) => {
     const result=await response.json();
     if(result.error?.code===190)return res.json({reconnect:true});
     if(!response.ok||!Array.isArray(result.data))return res.status(502).json({error:'Instagram posts unavailable. Try again later.'});
-    const items=result.data.map(post=>({
-      image:post.thumbnail_url||post.media_url,link:post.permalink,caption:post.caption||'Instagram post'
-    })).filter(post=>post.image?.startsWith('https://')&&/^https:\/\/(www\.)?instagram\.com\//.test(post.link));
+    const items=[];
+    for(const post of result.data){
+      if(post.media_product_type && post.media_product_type!=='FEED')continue;
+      const media=post.media_type==='CAROUSEL_ALBUM'?post.children?.data:[post];
+      const images=(media||[]).filter(m=>m.media_type==='IMAGE' && m.media_url?.startsWith('https://')).map(m=>m.media_url);
+      if(images.length)items.push({images,caption:post.caption||''});
+    }
     res.json({items,after:result.paging?.next?result.paging.cursors?.after:null});
   }));
   // Instagram fetches the JPEG itself. Only expose this photo during a requested publish.
@@ -200,12 +204,28 @@ module.exports = (app, pool, wss) => {
       AND EXISTS(SELECT 1 FROM messages WHERE code=own.code AND sender_slot=peer.slot)`,req.me.id);
     res.json(stats);
   }));
+  const publicFields='id,name,avatar,bio,CASE WHEN ig IS NOT NULL THEN handle END AS handle';
+  app.get('/api/people',route(async(req,res)=>{
+    const term=clean(req.query.q,60).replace(/^@/,'').trim();
+    if(!term)return res.json([]);
+    res.json(await query(`SELECT ${publicFields} FROM members
+      WHERE strpos(lower(name),lower($1))>0 OR (ig IS NOT NULL AND strpos(lower(handle),lower($1))>0)
+      ORDER BY lower(name)=$2 DESC, name, id LIMIT 20`,term,term.toLowerCase()));
+  }));
+  app.get('/api/people/:id',route(async(req,res)=>{
+    const [person]=await query(`SELECT ${publicFields},
+      (SELECT count(*)::int FROM photos WHERE author=members.id) AS posts
+      FROM members WHERE id=$1`,Number(req.params.id)||0);
+    if(!person)return res.status(404).json({error:'Profile unavailable.'});
+    res.json(person);
+  }));
   app.get('/api/posts',route(async(req,res)=>{
-    const rows=await query(`SELECT p.id,p.caption,p.instagram_id IS NOT NULL AS published,p.created,m.name,CASE WHEN m.ig IS NOT NULL THEN m.handle END AS handle,m.avatar,m.id=$1 AS mine,
+    const author=req.query.mine==='1'?req.me.id:Number(req.query.author)||0;
+    const rows=await query(`SELECT p.id,p.author,p.caption,p.instagram_id IS NOT NULL AS published,p.created,m.name,CASE WHEN m.ig IS NOT NULL THEN m.handle END AS handle,m.avatar,m.id=$1 AS mine,
       (SELECT count(*)::int FROM hearts WHERE post=p.id) AS likes,
       EXISTS(SELECT 1 FROM hearts WHERE post=p.id AND member=$1) AS liked
-      FROM photos p JOIN members m ON m.id=p.author WHERE p.id<$2 AND ($3=false OR m.id=$1) ORDER BY p.id DESC LIMIT 12`,
-      req.me.id,Number(req.query.before)||2147483647,req.query.mine==='1');
+      FROM photos p JOIN members m ON m.id=p.author WHERE p.id<$2 AND ($3=0 OR m.id=$3) ORDER BY p.id DESC LIMIT 12`,
+      req.me.id,Number(req.query.before)||2147483647,author);
     res.json(rows);
   }));
   app.get('/api/posts/:id',route(async(req,res)=>{

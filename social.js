@@ -130,9 +130,13 @@ function empty(title,subtitle,action){
   box.append(icon,el('h2',title),el('p',subtitle),button);$('items').append(box);
 }
 function postCard(p){
-  const card=el('article'),head=el('div',null,'byline'),who=el('div');
+  const card=el('article'),head=el('button',null,'byline'),who=el('div');
   who.append(el('strong',p.name));
-  if(p.handle)who.append(instagramLink(p));
+  if(p.handle)who.append(el('small','@'+p.handle));
+  head.onclick=()=>{
+    if($('post-view').open)$('post-view').close();
+    if(!$('people').open)showMember(p.author);
+  };
   head.append(face(p),who,el('small',new Date(p.created).toLocaleDateString(undefined,{month:'short',day:'numeric'})));
   const image=el('img',null,'post-photo');image.alt=p.caption||'Photo by '+p.name;image.loading='lazy';image.src='/api/posts/'+p.id;
   const actions=el('div',null,'reactions'),heart=el('button');
@@ -178,7 +182,7 @@ async function loadPosts(before=''){
     }
   }catch(e){inform(e.message)}
 }
-async function instagramPosts(after=''){
+async function instagramPosts(after='', skips=0){
   const current=version;
   const state=$('ig-state');
   state.textContent='Loading Instagram…';
@@ -191,12 +195,41 @@ async function instagramPosts(after=''){
       link.href='/api/instagram';state.append(link);return;
     }
     for(const post of result.items){
-      const link=el('a'),image=el('img');
-      link.href=post.link;link.target='_blank';link.rel='noopener noreferrer';
-      image.loading='lazy';image.alt=post.caption;image.referrerPolicy='no-referrer';image.src=post.image;
-      link.append(image);$('ig-grid').append(link);
+      const button=el('button'),image=el('img');
+      image.loading='lazy';image.alt=post.caption||'Instagram photo';image.referrerPolicy='no-referrer';image.src=post.images[0];
+      button.append(image);
+      if(post.images.length>1)button.append(el('span','1 / '+post.images.length));
+      button.onclick=()=>{
+        const detail=$('detail');
+        detail.replaceChildren(el('strong','@'+viewer.handle,'byline'));
+        const slides=el('div',null,'slides');
+        for(const [i,url] of post.images.entries()){
+          const img=el('img');
+          img.src=url;img.referrerPolicy='no-referrer';img.alt='Photo '+(i+1);
+          slides.append(img);
+        }
+        detail.append(slides);
+        if(post.images.length>1){
+          const bar=el('div',null,'slide-controls'),count=el('span');
+          let index=0;
+          const move=n=>{
+            index=(n+post.images.length)%post.images.length;
+            slides.children[index].scrollIntoView({block:'nearest',inline:'start'});
+          };
+          const update=()=>count.textContent=(index+1)+' / '+post.images.length;
+          slides.onscroll=()=>{index=Math.round(slides.scrollLeft/slides.clientWidth);update()};
+          const prev=el('button','‹'),next=el('button','›');
+          prev.setAttribute('aria-label','Previous photo');next.setAttribute('aria-label','Next photo');
+          prev.onclick=()=>move(index-1);next.onclick=()=>move(index+1);
+          update();bar.append(prev,count,next);detail.append(bar);
+        }
+        if(post.caption)detail.append(el('p',post.caption));
+        $('post-view').showModal();$('post-view').scrollTop=0;
+      };
+      $('ig-grid').append(button);
     }
     if(result.after){
+      if(!result.items.length && skips<4 && result.after!==after)return instagramPosts(result.after,skips+1);
       const more=el('button','More from Instagram','soft');
       more.onclick=()=>instagramPosts(result.after);state.append(more);
     }else if(!$('ig-grid').children.length)state.textContent='No Instagram posts yet.';
@@ -309,6 +342,7 @@ function navigate(dest){
   $('settings-open').hidden=dest!=='Profile';
   $('dock').hidden=false;$('account').hidden=true;$('timeline').hidden=false;
   for(const b of $('dock').querySelectorAll('button'))b.setAttribute('aria-current',String(b.dataset.tab===tab));
+  $('find').hidden=tab!=='Home';
   $('section-title').textContent=tab;
   $('add').setAttribute('aria-label',tab==='Chats'?'New chat':'New post');
   $('items').replaceChildren();$('more').hidden=true;$('stream').scrollTop=0;
@@ -524,3 +558,86 @@ $('signin').onsubmit=async e=>{
   try{await api('login',{code:$('login-code').value});location.replace('/')}
   catch(err){inform(err.message)}
 };
+
+let searchTimer, searchVersion=0, memberVersion=0;
+const people=$('people'), matches=$('matches'), member=$('member');
+function showSearch(reset){
+  memberVersion++;
+  $('return-search').hidden=true;
+  $('people-title').textContent='Search people';
+  member.hidden=true;
+  $('lookup').hidden=false;
+  if(reset){
+    $('term').value='';
+    matches.textContent='Find members by name or connected Instagram handle.';
+    people.showModal();
+  }
+  $('term').focus();
+}
+$('find').onclick=()=>showSearch(true);
+$('exit-people').onclick=()=>people.close();
+people.onclose=()=>{
+  searchVersion++;memberVersion++;clearTimeout(searchTimer);
+  member.replaceChildren();matches.replaceChildren();
+};
+$('return-search').onclick=()=>showSearch(false);
+$('term').oninput=()=>{
+  const current=++searchVersion,term=$('term').value.trim();
+  clearTimeout(searchTimer);
+  matches.textContent=term?'Searching…':'Enter a name or @handle.';
+  if(!term)return;
+  searchTimer=setTimeout(async()=>{
+    try{
+      const rows=await api('people?q='+encodeURIComponent(term));
+      if(current!==searchVersion)return;
+      matches.textContent=rows.length?'':'No members found.';
+      for(const person of rows){
+        const row=el('button'),label=el('span');
+        label.append(el('strong',person.name));
+        if(person.handle)label.append(el('small','@'+person.handle));
+        row.append(face(person),label);
+        row.onclick=()=>showMember(person.id);
+        matches.append(row);
+      }
+    }catch(e){if(current===searchVersion)matches.textContent=e.message}
+  },240);
+};
+async function showMember(id){
+  if(id===viewer.id){
+    people.close();navigate('Profile');return;
+  }
+  const current=++memberVersion;
+  $('return-search').hidden=!people.open;
+  $('people-title').textContent='Profile';
+  $('lookup').hidden=true;member.hidden=false;
+  member.textContent='Loading profile…';
+  if(!people.open)people.showModal();
+  people.scrollTop=0;
+  try{
+    const person=await api('people/'+id);
+    if(current!==memberVersion)return;
+    const info=el('div',null,'member-info'),label=el('div');
+    label.append(el('strong',person.name));
+    if(person.handle)label.append(el('small','Instagram · @'+person.handle));
+    label.append(el('small',person.posts+(person.posts===1?' post':' posts')));
+    info.append(face(person),label);
+    member.replaceChildren(info);
+    if(person.bio)member.append(el('p',person.bio));
+    const grid=el('div',null,'member-grid'),more=el('button','Load more');
+    member.append(grid,more);
+    async function load(before=''){
+      more.disabled=true;more.textContent='Loading…';
+      try{
+        const rows=await api('posts?author='+id+'&before='+before);
+        if(current!==memberVersion)return;
+        for(const post of rows)grid.append(tile(post));
+        if(!before&&!rows.length)member.append(el('p','No posts yet.'));
+        more.hidden=rows.length<12;
+        more.textContent='Load more';
+        more.onclick=()=>load(rows.at(-1).id);
+      }catch(e){more.textContent='Retry';more.onclick=()=>load(before)}
+      finally{more.disabled=false}
+    }
+    await load();
+  }catch(e){if(current===memberVersion)member.textContent=e.message}
+}
