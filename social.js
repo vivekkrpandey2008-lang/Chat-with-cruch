@@ -241,7 +241,7 @@ function renderInstagram(){
     if(igEnabled)connect.href='/api/instagram';
     else connect.disabled=true;
     const note=el('small',igEnabled
-      ? 'Sign in on Instagram to connect your Creator or Business account. Your username will appear on your profile and posts.'
+      ? 'Continue with Meta and select one Instagram Creator or Business account. Your username will appear on your profile and posts.'
       : 'Instagram connection is not available yet. You can still use your website profile.');
     box.append(connect,note);
   }
@@ -355,7 +355,9 @@ async function boot(dest='Home'){
   if(viewer)navigate(dest);else edit();
   if(status&&viewer)profileSource('instagram');
   if(status&&status!=='connected'){
-    inform(status==='mismatch'?'Disconnect the previous Instagram account before switching.':
+    inform(status==='multiple'?'Select just one Instagram account in Meta and try again.':
+      status==='missing'?'Share an Instagram professional account with this app in Meta.':
+      status==='mismatch'?'Disconnect the previous Instagram account before switching.':
       status==='linked'?'This Instagram is linked to another website profile.':
       'Instagram was not connected. Please try again.');
   }

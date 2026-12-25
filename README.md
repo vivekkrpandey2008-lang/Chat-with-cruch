@@ -19,11 +19,13 @@ A regular profile uses a 90-day browser session. Save the private login code fro
 
 ## Optional Instagram connection
 
-Configure Instagram API with Instagram Login for a Meta app and enable instagram_business_basic and instagram_business_content_publish. Use eligible Instagram professional accounts (Business or Creator). Register the exact HTTPS callback in Meta and set these server environment variables before starting:
+Use [Instagram API with Unified Login](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started). The business portfolio must share one Creator or Business account. Request instagram_basic for display and instagram_content_publish for publishing. Limit the configuration to the assets and permissions needed.
 
-- IG_CLIENT_ID — Instagram app ID
-- IG_CLIENT_SECRET — Instagram app secret
-- IG_REDIRECT_URI — https://your-domain.example/api/instagram/callback
+Set META_APP_SECRET in Render using the Meta app secret from App settings → Basic. Never commit it. The server uses these public defaults unless overridden:
+
+- META_APP_ID — 1724713909440411
+- META_CONFIG_ID — 1691121859178706
+- IG_REDIRECT_URI — https://chat-with-cruch.onrender.com/api/instagram/callback
 
 Keep secrets on the server. Use an approved app and any required review or access level for public accounts. Create a website profile first and use Profile → Instagram to authorize an optional account through Instagram. Instagram cannot sign you into this site. Disconnect removes the local association and discards cached credentials. For full revocation, remove app access in Instagram settings. The connected owner can browse a paginated Instagram thumbnail grid in Profile and open originals on Instagram. No Instagram posts are copied to Home. To share a website photo, open your own post and select Share to Instagram. Confirm only if you want the JPEG and caption published. Use a publicly reachable HTTPS origin for the callback and app. Instagram fetches the photo via a temporary URL during the request. A single server instance is required. Deleting a website photo does not delete the Instagram copy. The server keeps the access token in memory for up to 55 minutes. Reconnect after expiry or a server restart. Previously entered, unverified handles are hidden. Manual linking is disabled. This integration needs live testing with your own app before release.
 

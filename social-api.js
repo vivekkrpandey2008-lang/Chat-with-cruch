@@ -3,13 +3,27 @@ const express = require('express');
 
 module.exports = (app, pool, wss) => {
   const query = async (sql,...params) => (await pool.query(sql, params)).rows;
-  const {IG_CLIENT_ID, IG_CLIENT_SECRET, IG_REDIRECT_URI} = process.env;
-  const instagram = Boolean(IG_CLIENT_ID && IG_CLIENT_SECRET && IG_REDIRECT_URI);
+  const {
+    META_APP_ID='1724713909440411',
+    META_CONFIG_ID='1691121859178706',
+    META_APP_SECRET,
+    IG_REDIRECT_URI='https://chat-with-cruch.onrender.com/api/instagram/callback'
+  }=process.env;
+  const graphBase='https://graph.facebook.com/v27.0/';
+  const instagram=Boolean(META_APP_ID && META_CONFIG_ID && META_APP_SECRET && IG_REDIRECT_URI);
+  async function metaGet(path,params,token){
+    const response=await fetch(graphBase+path+'?'+new URLSearchParams(params),{
+      headers:token?{Authorization:'Bearer '+token}:{},redirect:'error',signal:AbortSignal.timeout(12000)
+    });
+    const data=await response.json();
+    if(!response.ok||data.error)throw Error('Meta request failed');
+    return data;
+  }
   // Never send OAuth credentials to the browser or persist them with posts.
   const grants = new Map();
-  function grant(session, token,member) {
+  function grant(session,token,member,account,business) {
     const key = hash(session);
-    const entry = {token,member};
+    const entry = {token,member,account,business,config:META_CONFIG_ID};
     grants.set(key,entry);
     setTimeout(()=>{if(grants.get(key)===entry)grants.delete(key)},55*60000).unref();
   }
@@ -81,8 +95,9 @@ module.exports = (app, pool, wss) => {
     if(!instagram)return res.sendStatus(503);
     const state=random();
     res.cookie('igstate',hash(state+':'+(cookie(req,'social')||'')),{...options,maxAge:600000});
-    res.redirect('https://www.instagram.com/oauth/authorize?'+new URLSearchParams({
-      client_id:IG_CLIENT_ID,redirect_uri:IG_REDIRECT_URI,response_type:'code',force_authentication:'1',enable_fb_login:'0',scope:'instagram_business_basic,instagram_business_content_publish',state
+    res.redirect('https://www.facebook.com/dialog/oauth?'+new URLSearchParams({
+      client_id:META_APP_ID,config_id:META_CONFIG_ID,display:'popup',override_default_response_type:'true',
+      redirect_uri:IG_REDIRECT_URI,response_type:'code',state,prompt:'login'
     }));
   });
   app.get('/api/instagram/callback',async(req,res)=>{
@@ -90,17 +105,21 @@ module.exports = (app, pool, wss) => {
     res.clearCookie('igstate',options);
     if(!instagram||!state||state!==hash(req.query.state+':'+(cookie(req,'social')||''))||!req.query.code)return res.redirect('/?ig=error');
     try{
-      const body=new FormData();
-      Object.entries({client_id:IG_CLIENT_ID,client_secret:IG_CLIENT_SECRET,redirect_uri:IG_REDIRECT_URI,
-        grant_type:'authorization_code',code:req.query.code}).forEach(([k,v])=>body.set(k,v));
-      const token=await (await fetch('https://api.instagram.com/oauth/access_token',{method:'POST',body})).json();
+      const token=await metaGet('oauth/access_token',{
+        client_id:META_APP_ID,client_secret:META_APP_SECRET,code:req.query.code,redirect_uri:IG_REDIRECT_URI
+      });
       if(!token.access_token)throw Error();
-      const info=await (await fetch('https://graph.instagram.com/me?fields=user_id,username',{headers:{Authorization:'Bearer '+token.access_token}})).json();
-      if(!/^[a-zA-Z0-9_.]{1,30}$/.test(info.username||'')||!(info.user_id||info.id))throw Error();
-      const uid=String(info.user_id||info.id);
+      const [client,assets]=await Promise.all([
+        metaGet('me',{fields:'client_business_id'},token.access_token),
+        metaGet('me/assigned_instagram_accounts',{fields:'id,username',limit:'2'},token.access_token)
+      ]);
+      if(!Array.isArray(assets.data)||!assets.data.length)return res.redirect('/?ig=missing');
+      if(assets.data.length!==1||assets.paging?.next)return res.redirect('/?ig=multiple');
+      const info=assets.data[0],uid=String(info.id);
+      if(!/^[a-zA-Z0-9_.]{1,30}$/.test(info.username||'')||!/^\d+$/.test(uid))throw Error();
       const linked=await query('UPDATE members SET ig=$1,handle=$2 WHERE id=$3 AND (ig IS NULL OR ig=$1) RETURNING id',uid,info.username,req.me.id);
       if(!linked.length)return res.redirect('/?ig=mismatch');
-      grant(cookie(req,'social'),token.access_token,req.me.id);
+      grant(cookie(req,'social'),token.access_token,req.me.id,uid,client.client_business_id);
       res.redirect('/?ig=connected');
     }catch(e){res.redirect(e.code==='23505'?'/?ig=linked':'/?ig=error')}
   });
@@ -109,7 +128,7 @@ module.exports = (app, pool, wss) => {
     if(!req.me.connected||!access)return res.json({reconnect:true});
     const params=new URLSearchParams({fields:'id,media_type,media_url,thumbnail_url,permalink,caption',limit:'18'});
     if(req.query.after)params.set('after',clean(req.query.after,2048));
-    const response=await fetch('https://graph.instagram.com/me/media?'+params,{
+    const response=await fetch(graphBase+access.account+'/media?'+params,{
       headers:{Authorization:'Bearer '+access.token},signal:AbortSignal.timeout(12000)
     });
     const result=await response.json();
@@ -141,14 +160,14 @@ module.exports = (app, pool, wss) => {
     async function graph(path,fields){
       const opts={headers:{Authorization:'Bearer '+access.token},signal:AbortSignal.timeout(15000)};
       if(fields)Object.assign(opts,{method:'POST',body:new URLSearchParams(fields)});
-      const response=await fetch('https://graph.instagram.com/'+path,opts);
+      const response=await fetch(graphBase+path,opts);
       const data=await response.json();
       if(!response.ok||data.error)throw Error();
       return data;
     }
     try{
       const image_url=new URL('/ig-photo/'+ticket,IG_REDIRECT_URI).href;
-      const container=await graph('me/media',{image_url,caption:post.caption});
+      const container=await graph(access.account+'/media',{image_url,caption:post.caption});
       if(!container.id)throw Error();
       for(let i=0;i<12;i++){
         const status=await graph(container.id+'?fields=status_code');
@@ -156,7 +175,7 @@ module.exports = (app, pool, wss) => {
         if(status.status_code!=='IN_PROGRESS'||i===11)throw Error();
         await new Promise(resolve=>setTimeout(resolve,1500));
       }
-      const published=await graph('me/media_publish',{creation_id:container.id});
+      const published=await graph(access.account+'/media_publish',{creation_id:container.id});
       if(!published.id)throw Error();
       await query('UPDATE photos SET instagram_id=$1 WHERE id=$2',published.id,post.id);
       res.json({published:true});
