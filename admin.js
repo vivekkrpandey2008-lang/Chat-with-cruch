@@ -1,7 +1,7 @@
 const crypto=require('node:crypto');
 const express=require('express');
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const pages={overview:'Overview',members:'Members',posts:'Posts',recovery:'Recovery',requests:'Requests',activity:'Activity'};
+const pages={overview:'Overview',members:'Members',logins:'Logins',posts:'Posts',recovery:'Recovery',requests:'Requests',activity:'Activity'};
 const rules={
   ban:'UPDATE members SET banned=true WHERE id=$1 AND NOT banned RETURNING id',
   unban:'UPDATE members SET banned=false WHERE id=$1 AND banned RETURNING id',
@@ -132,16 +132,41 @@ module.exports=({app,pool,query,route,hash,cookie,random,wss,grants,recovery})=>
       const [pending]=await query("SELECT count(*) AS n FROM recoveries WHERE digest IS NULL AND created>now()-interval '24 hours'");
       body=`<a href="/admin/recovery">Account recovery · ${pending.n} pending matches →</a>`;
     }
+    if(page==='overview'||page==='logins'){
+      const overview=page==='overview';
+      const history=await query(`SELECT l.member,l.created,l.method,m.name,m.username,m.password_hash IS NOT NULL AS has_password,
+        EXISTS(SELECT 1 FROM social_sessions s WHERE s.member=l.member AND s.created=l.created) AS active
+        FROM member_logins l JOIN members m ON m.id=l.member
+        WHERE l.created>now()-interval '90 days'
+        ORDER BY l.created DESC,l.id DESC LIMIT $1 OFFSET $2`,overview?4:21,overview?0:offset);
+      body+=overview?'<h2>Latest sign-ins</h2>':'<p>Last 90 days · India time. An open session does not mean someone is online.</p>';
+      if(!history.length)body+='<article>No sign-ins yet.</article>';
+      for(const event of history.slice(0,20)){
+        const time=new Date(event.created).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'medium'});
+        body+=`<article><div><b>${escape(event.name)} · #${event.member}</b>
+          <p>Username · ${escape(event.username||'Not set')} · Password ${event.has_password?'set':'not set'}</p>
+          <small>${time} IST · ${escape(event.method)}</small></div>
+          <small>${event.active?'Session open':'Session ended'}</small></article>`;
+      }
+      if(overview)body+='<a href="/admin/logins">All logins →</a><h2>Community</h2>';
+      else{
+        body+='<footer>';
+        if(offset)body+='<a href="?start='+Math.max(0,offset-20)+'">← Newer</a>';
+        if(history.length>20)body+='<a href="?start='+(offset+20)+'">Older →</a>';
+        body+='</footer>';
+        return res.send(dashboard(body));
+      }
+    }
     if(page==='overview'){
       const [counts]=await query(`SELECT (SELECT count(*) FROM members) members,(SELECT count(*) FROM photos) posts,
         (SELECT count(*) FROM appeals WHERE status='pending') requests,(SELECT count(*) FROM members WHERE banned) banned`);
       body+='<div class="metrics">'+Object.entries(counts).map(([key,n])=>`<a href="/admin/${key==='banned'?'members?banned=1':key}">${key==='requests'?'Pending requests':key}<strong>${n}</strong></a>`).join('')+'</div><h2>Recent actions</h2>';
     }
     if(page==='members'){
-      body=`<form class="search"><input type="search" name="q" value="${escape(term)}" placeholder="Name, @handle or ID"><button>Search</button><a href="/admin/members">All</a><a href="/admin/members?banned=1">Banned</a></form>`;
-      rows=await query(`SELECT id,name,bio,avatar,banned,restricted,CASE WHEN ig IS NOT NULL THEN handle END AS handle,
+      body=`<form class="search"><input type="search" name="q" value="${escape(term)}" placeholder="Name, username, @handle or ID"><button>Search</button><a href="/admin/members">All</a><a href="/admin/members?banned=1">Banned</a></form>`;
+      rows=await query(`SELECT id,name,bio,avatar,banned,restricted,username,password_hash IS NOT NULL AS has_password,CASE WHEN ig IS NOT NULL THEN handle END AS handle,
         (SELECT count(*) FROM photos WHERE author=members.id) posts FROM members
-        WHERE (NOT $2 OR banned) AND (strpos(lower(name),lower($1))>0 OR id::text=$1 OR (ig IS NOT NULL AND strpos(lower(handle),lower($1))>0))
+        WHERE (NOT $2 OR banned) AND (strpos(lower(name),lower($1))>0 OR id::text=$1 OR strpos(username,lower($1))>0 OR (ig IS NOT NULL AND strpos(lower(handle),lower($1))>0))
         ORDER BY id DESC LIMIT 21 OFFSET $3`,term.replace(/^@/,''),req.query.banned==='1',offset);
     }
     if(page==='posts')rows=await query('SELECT p.id,p.caption,m.name,p.author FROM photos p JOIN members m ON m.id=p.author ORDER BY p.id DESC LIMIT 21 OFFSET $1',offset);
@@ -157,7 +182,7 @@ module.exports=({app,pool,query,route,hash,cookie,random,wss,grants,recovery})=>
       let info,controls='',image='';
       if(page==='members'){
         if(r.avatar)image=`<img loading="lazy" alt="" src="${escape(r.avatar)}">`;
-        info=`<b>${escape(r.name)} · #${r.id}</b><p>${escape(r.bio)}</p><small>${r.handle?'@'+escape(r.handle)+' · ':''}${r.posts} posts · ${r.banned?'Banned':'Active'}${r.restricted?' · Posting paused':''}</small>`;
+        info=`<b>${escape(r.name)} · #${r.id}</b><p>Username · ${escape(r.username||'Not set')} · Password ${r.has_password?'set':'not set'}</p><p>${escape(r.bio)}</p><small>${r.handle?'@'+escape(r.handle)+' · ':''}${r.posts} posts · ${r.banned?'Banned':'Active'}${r.restricted?' · Posting paused':''}</small>`;
         controls=(r.banned?button('unban',r.id,'Unban'):button('ban',r.id,'Ban'))+(r.restricted?button('restore',r.id,'Allow posts'):button('restrict',r.id,'Pause posts'))+button('delete',r.id,'Delete account');
       }else if(page==='posts'){
         image=`<a href="/admin/image/${r.id}"><img loading="lazy" class="photo" alt="View photo" src="/admin/image/${r.id}"></a>`;
@@ -177,6 +202,9 @@ module.exports=({app,pool,query,route,hash,cookie,random,wss,grants,recovery})=>
     const link=n=>'?'+escape(new URLSearchParams({q:term,banned:req.query.banned==='1'?'1':'0',start:n}));
     if(page==='overview')body+='<a href="/admin/activity">All activity →</a>';
     else body+=`<footer>${offset?'<a href="'+link(offset-20)+'">← Previous</a>':''}${rows.length>20?'<a href="'+link(offset+20)+'">Next →</a>':''}</footer>`;
-    res.send(layout(pages[page],`<header><b>Elomeno7 <small>ADMIN</small></b><form method="post" action="/admin/logout">${csrf}<button>Sign out</button></form></header><nav>${nav}</nav><main><h1>${pages[page]}</h1>${body}</main>`));
+    res.send(dashboard(body));
+    function dashboard(content){
+      return layout(pages[page],`<header><b>Elomeno7 <small>ADMIN</small></b><form method="post" action="/admin/logout">${csrf}<button>Sign out</button></form></header><nav>${nav}</nav><main><h1>${pages[page]}</h1>${content}</main>`);
+    }
   }));
 };

@@ -35,9 +35,11 @@ module.exports = (app, pool, wss) => {
   const jpeg = x => typeof x==='string' && x.length<1800000 && /^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/=]+$/.test(x);
   const route = fn => async(req,res,next)=>{try{await fn(req,res,next)}catch(e){console.error('Social API',e.code);res.status(503).json({error:'Service unavailable. Please try again.'})}};
 
-  async function login(res,id){
+  async function login(res,id,method){
     const token=random();
-    await query("INSERT INTO social_sessions(token,member) VALUES($1,$2)",hash(token),id);
+    await query(`WITH signed AS (
+      INSERT INTO social_sessions(token,member) VALUES($1,$2) RETURNING member,created
+    ) INSERT INTO member_logins(member,created,method) SELECT member,created,$3 FROM signed`,hash(token),id,method);
     res.cookie('social',token,{...options,maxAge:90*86400000});
     return token;
   }
@@ -90,7 +92,7 @@ module.exports = (app, pool, wss) => {
       throw e;
     }
     if(!rows.length)return res.status(409).json({error:'Login already set. Refresh this page.'});
-    if(profile)await login(res,rows[0].id);
+    if(profile)await login(res,rows[0].id,'New profile');
     res.json({ok:true,username});
   }
   app.post('/api/credentials',route(async(req,res)=>saveCredentials(req,res)));
@@ -109,7 +111,7 @@ module.exports = (app, pool, wss) => {
       if(!crypto.timingSafeEqual(actual,Buffer.from(expected,'hex')))account=null;
     }
     if(!account)return res.status(401).json({error:req.body.code?'Check your saved code.':'Check your username and password.'});
-    await login(res,account.id);
+    await login(res,account.id,req.body.code?'Legacy code':'Password');
     res.json({ok:true});
   }));
   app.post('/api/logout',route(async(req,res)=>{
@@ -315,6 +317,17 @@ module.exports = (app, pool, wss) => {
     await query('CREATE TABLE IF NOT EXISTS moderation(id SERIAL PRIMARY KEY,action TEXT,target INT,created TIMESTAMPTZ DEFAULT now())');
     await query('ALTER TABLE members ADD COLUMN IF NOT EXISTS username TEXT UNIQUE');
     await query('ALTER TABLE members ADD COLUMN IF NOT EXISTS password_hash TEXT');
+    await query(`CREATE TABLE IF NOT EXISTS member_logins(
+      id BIGSERIAL PRIMARY KEY, member INT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+      created TIMESTAMPTZ NOT NULL, method TEXT NOT NULL, UNIQUE(member,created))`);
+    await query('CREATE INDEX IF NOT EXISTS logins_by_time ON member_logins(created DESC,id DESC)');
+    await query('CREATE INDEX IF NOT EXISTS sessions_by_member ON social_sessions(member,created)');
+    await query(`INSERT INTO member_logins(member,created,method)
+      SELECT member,created,'Earlier session' FROM social_sessions
+      WHERE created>now()-interval '90 days' ON CONFLICT DO NOTHING`);
+    const pruneLogins=()=>query("DELETE FROM member_logins WHERE created<=now()-interval '90 days'");
+    await pruneLogins();
+    setInterval(()=>pruneLogins().catch(()=>console.error('Login history cleanup failed')),3600000).unref();
     await recovery.init();
     app.locals.chatSession=async(req,ws)=>{
       ws.sessionKey=hash(cookie(req,'social')||'');
