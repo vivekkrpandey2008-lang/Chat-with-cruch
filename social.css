@@ -296,3 +296,8 @@ body :is(.brand-mark,.theme-btn,#dock button,#add,#dismiss,.reactions button,.ca
 .member-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin:18px -12px}
 #people .tile{padding:0;aspect-ratio:3/4;overflow:hidden}
 .member-grid img{width:100%;height:100%;object-fit:cover;display:block}
+#signin input,#setup-login input{display:block;width:100%;background:var(--wash);color:inherit;border:1px solid var(--edge);padding:14px;margin-top:6px;border-radius:16px;font:inherit;font-size:16px}
+#setup-login label{display:block;margin:14px 0}
+#setup-login button,#settings #logout{margin-top:10px}
+#signin .solid{width:100%}
+#switch-login{font-size:14px;opacity:.8}

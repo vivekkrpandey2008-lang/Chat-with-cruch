@@ -44,7 +44,7 @@ module.exports = (app, pool, wss) => {
   app.use('/api',express.json({limit:'2mb'}),route(async(req,res,next)=>{
     res.set('Cache-Control','no-store');
     if(req.method!=='GET' && !req.is('application/json'))return res.sendStatus(415);
-    const [me]=await query(`SELECT m.id,m.name,m.restricted,CASE WHEN m.ig IS NOT NULL THEN m.handle END AS handle,m.avatar,m.bio,m.login_hash IS NOT NULL AS has_login,m.ig IS NOT NULL AS connected
+    const [me]=await query(`SELECT m.id,m.username,m.name,m.restricted,CASE WHEN m.ig IS NOT NULL THEN m.handle END AS handle,m.avatar,m.bio,m.login_hash IS NOT NULL AS has_login,m.ig IS NOT NULL AS connected
       FROM members m JOIN social_sessions s ON m.id=s.member WHERE NOT m.banned AND s.token=$1 AND s.created>now()-interval '90 days'`,hash(cookie(req,'social')||''));
     req.me=me;
     if(!me&&!['/me','/login','/logout'].includes(req.path))return res.sendStatus(401);
@@ -59,16 +59,54 @@ module.exports = (app, pool, wss) => {
       AND NOT EXISTS(SELECT 1 FROM appeals WHERE member=$1 AND created>now()-interval '1 day') ON CONFLICT DO NOTHING`,req.me.id);
     res.json({ok:true});
   }));
-  app.post('/api/login-code',route(async(req,res)=>{
-    const code=crypto.randomBytes(16).toString('hex').match(/.{4}/g).join('-');
-    const rows=await query('UPDATE members SET login_hash=$1 WHERE id=$2 AND (login_hash IS NULL OR $3) RETURNING id',hash(code),req.me.id,req.body.replace===true);
-    if(!rows.length)return res.status(409).json({error:'A code already exists. Use your saved code.'});
-    res.json({code});
-  }));
+  const derive=require('node:util').promisify(crypto.scrypt);
+  const attempts=new Map();
+  setInterval(()=>{for(const [key,r] of attempts)if(r.end<Date.now())attempts.delete(key)},60000).unref();
+  function limited(req,res){
+    const key=req.get('x-forwarded-for')?.split(',').pop().trim()||req.ip;
+    let r=attempts.get(key);
+    if(!r||r.end<Date.now())attempts.set(key,r={count:0,end:Date.now()+300000});
+    if(++r.count<=20)return false;
+    res.status(429).json({error:'Please wait five minutes before trying again.'});
+    return true;
+  }
+  const usernameOf=body=>typeof body.username==='string'?body.username.trim().toLowerCase():'';
+  async function saveCredentials(req,res,profile){
+    if(limited(req,res))return;
+    const username=usernameOf(req.body),password=req.body.password;
+    if(!/^[a-z0-9_.]{3,30}$/.test(username))return res.status(400).json({error:'Use 3–30 letters, numbers, dots or underscores for your username.'});
+    if(typeof password!=='string'||password.trim().length<8||password.length>128)
+      return res.status(400).json({error:'Use a password of 8–128 characters.'});
+    const salt=random();
+    const digest=salt+':'+(await derive(password,salt,64)).toString('hex');
+    let rows;
+    try{
+      rows=profile?await query('INSERT INTO members(name,avatar,bio,username,password_hash) VALUES($1,$2,$3,$4,$5) RETURNING id',...profile,username,digest)
+        :await query('UPDATE members SET username=$1,password_hash=$2 WHERE id=$3 AND username IS NULL AND NOT banned RETURNING id',username,digest,req.me.id);
+    }catch(e){
+      if(e.code==='23505')return res.status(409).json({error:'That username is taken. Choose another.'});
+      throw e;
+    }
+    if(!rows.length)return res.status(409).json({error:'Login already set. Refresh this page.'});
+    if(profile)await login(res,rows[0].id);
+    res.json({ok:true,username});
+  }
+  app.post('/api/credentials',route(async(req,res)=>saveCredentials(req,res)));
   app.post('/api/login',route(async(req,res)=>{
     if(req.me)return res.status(409).json({error:'Log out before switching profiles.'});
-    const [account]=await query('SELECT id FROM members WHERE NOT banned AND login_hash=$1',hash(clean(req.body.code,60).toLowerCase()));
-    if(!account)return res.status(401).json({error:'Check your private login code.'});
+    if(limited(req,res))return;
+    let account;
+    if(req.body.code){
+      [account]=await query('SELECT id FROM members WHERE NOT banned AND login_hash=$1',hash(clean(req.body.code,60).toLowerCase()));
+    }else{
+      const password=req.body.password;
+      if(typeof password!=='string'||password.length>128)return res.sendStatus(400);
+      [account]=await query('SELECT id,password_hash FROM members WHERE NOT banned AND username=$1',usernameOf(req.body));
+      const [salt,expected]=(account?.password_hash||random()+':'+random()+random()).split(':');
+      const actual=await derive(password,salt,64);
+      if(!crypto.timingSafeEqual(actual,Buffer.from(expected,'hex')))account=null;
+    }
+    if(!account)return res.status(401).json({error:req.body.code?'Check your saved code.':'Check your username and password.'});
     await login(res,account.id);
     res.json({ok:true});
   }));
@@ -89,10 +127,7 @@ module.exports = (app, pool, wss) => {
     if(!name || (avatar && (!jpeg(avatar)||avatar.length>160000)))
       return res.status(400).json({error:'Check your name or profile photo.'});
     if(req.me) await query('UPDATE members SET name=$1,avatar=$2,bio=$3 WHERE id=$4',name,avatar,bio,req.me.id);
-    else {
-      const [row]=await query('INSERT INTO members(name,avatar,bio) VALUES($1,$2,$3) RETURNING id',name,avatar,bio);
-      await login(res,row.id);
-    }
+    else return saveCredentials(req,res,[name,avatar,bio]);
     res.json({ok:true});
   }));
   app.delete('/api/instagram',route(async(req,res)=>{
@@ -276,6 +311,8 @@ module.exports = (app, pool, wss) => {
     await query("CREATE TABLE IF NOT EXISTS appeals(id SERIAL PRIMARY KEY,member INT REFERENCES members(id),status TEXT DEFAULT 'pending',created TIMESTAMPTZ DEFAULT now())");
     await query("CREATE UNIQUE INDEX IF NOT EXISTS pending_appeal ON appeals(member) WHERE status='pending'");
     await query('CREATE TABLE IF NOT EXISTS moderation(id SERIAL PRIMARY KEY,action TEXT,target INT,created TIMESTAMPTZ DEFAULT now())');
+    await query('ALTER TABLE members ADD COLUMN IF NOT EXISTS username TEXT UNIQUE');
+    await query('ALTER TABLE members ADD COLUMN IF NOT EXISTS password_hash TEXT');
     app.locals.chatSession=async(req,ws)=>{
       ws.sessionKey=hash(cookie(req,'social')||'');
       const [session]=await query("SELECT member FROM social_sessions WHERE member IN (SELECT id FROM members WHERE NOT banned) AND token=$1 AND created>now()-interval '90 days'",ws.sessionKey);

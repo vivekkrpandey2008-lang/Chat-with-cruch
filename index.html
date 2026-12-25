@@ -68,6 +68,8 @@
         <label class="upload">Choose profile photo<input type="file" id="avatar-file" accept="image/*" hidden></label>
         <h1 id="account-title">Create profile</h1>
         <label>Display name<input id="display" required maxlength="30" placeholder="Enter your name"></label>
+        <label>Username<input id="create-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="3" maxlength="30" placeholder="Your username"></label>
+        <label>Password<input id="create-pass" name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder="At least 8 characters"></label>
         <label id="bio-label">Bio<textarea id="bio" rows="3" maxlength="160" placeholder="A little about you"></textarea></label>
         <button class="solid" id="save">Create profile</button>
         <small id="account-note">Your profile stays signed in on this browser.</small>
@@ -77,8 +79,11 @@
       </form>
       <form id="signin" class="sheet" hidden>
         <h1>Welcome back</h1>
-        <label>Private login code<input id="login-code" type="password" required autocomplete="current-password" placeholder="Enter your saved code"></label>
+        <label>Username<input id="login-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="3" maxlength="30" placeholder="Your username"></label>
+        <label>Password<input id="login-pass" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128" placeholder="Your password"></label>
+        <label hidden>Old private code<input id="login-code" type="password" required disabled autocomplete="off" placeholder="Enter your saved code"></label>
         <button class="solid">Log in</button>
+        <button type="button" id="switch-login">Use an old login code</button>
         <button id="back-create" type="button">Create a profile</button>
       </form>
       <div id="timeline" hidden>
@@ -108,17 +113,18 @@
       <h3>Theme color <span id="tone-label"></span></h3>
       <div id="tones"></div>
       <small>Colors tint the app and change the waves on your login screen.</small>
-      <button id="get-code">Get private login code</button>
+      <button id="get-code">Set username and password</button>
       <button id="appeal" hidden>Request posting access</button>
       <button id="logout">Log out</button>
     </section>
-    <section id="save-key" hidden>
-      <h3>Keep your profile</h3>
-      <p>Save this private code to log back in. Anyone with it can access your account. Never share it as a chat code.</p>
-      <code id="secret"></code>
-      <button id="copy-key">Copy login code</button>
-      <button id="finish-key">I saved it</button>
-    </section>
+    <form id="setup-login" hidden>
+      <h3>Set up your login</h3>
+      <p>Choose a username and password to return to this profile.</p>
+      <label>Username<input id="setup-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="3" maxlength="30" placeholder="Your username"></label>
+        <label>Password<input id="setup-pass" name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder="At least 8 characters"></label>
+      <button id="save-login">Save login</button>
+      <button type="button" id="cancel-login">Cancel</button>
+    </form>
     <output id="settings-status" role="status"></output>
   </dialog>
   <dialog id="people" aria-labelledby="people-title">

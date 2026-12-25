@@ -41,7 +41,17 @@ async function compress(file,size){
   bitmap.close();
   return canvas.toDataURL('image/jpeg',.83);
 }
+function enableFields(ids,on){
+  for(const id of ids){
+    $(id).disabled=!on;
+    $(id).parentElement.hidden=!on;
+  }
+}
+function credentials(prefix){
+  return {username:$(prefix+'-user').value.trim(),password:$(prefix+'-pass').value};
+}
 function edit(){
+  enableFields(['create-user','create-pass'],!viewer);
   $('timeline').hidden=true;$('account').hidden=false;
   $('account-title').textContent=$('save').textContent=viewer?'Save profile':'Create profile';
   if(viewer)$('account-title').textContent='Edit profile';
@@ -66,7 +76,8 @@ $('avatar-file').onchange=async e=>{
 $('account').onsubmit=async e=>{
   e.preventDefault();$('save').disabled=true;
   try{
-    await api('me',{name:$('display').value.trim(),bio:$('bio').value,avatar});
+    await api('me',{name:$('display').value.trim(),bio:$('bio').value,avatar,...(viewer?{}:credentials('create'))});
+    $('create-pass').value='';
     await boot(viewer?'Profile':'Home');
   }catch(err){inform(err.message)}
   finally{$('save').disabled=false}
@@ -396,7 +407,14 @@ async function boot(dest='Home'){
     if(!status&&dest==='Home')dest=tabFromPath();
     navigate(dest,false);
     if(!status&&location.pathname==='/profile/instagram')profileSource('instagram');
-  }else edit();
+    if(!viewer.username&&sessionStorage.getItem('legacy-login')){
+      sessionStorage.removeItem('legacy-login');
+      $('settings-open').click();setupLogin(false);
+    }
+  }else{
+    edit();
+    if(localStorage.getItem('signed_out'))$('return-login').click();
+  }
   if(status&&viewer)profileSource('instagram');
   if(status&&status!=='connected'){
     inform(status==='multiple'?'Select just one Instagram account in Meta and try again.':
@@ -531,38 +549,43 @@ $('settings-open').onclick=()=>{
   postAccess().catch(e=>$('settings-status').textContent=e.message);
   updateAppearance();
   $('settings-status').textContent='';
-  $('get-code').textContent=viewer.has_login?'Replace private login code':'Get private login code';
+  $('get-code').textContent=viewer.username?'Username · '+viewer.username:'Set username and password';
+  $('get-code').disabled=!!viewer.username;
   $('settings').showModal();
 };
 $('settings-close').onclick=()=>$('settings').close();
-$('settings').oncancel=e=>{if(!$('save-key').hidden)e.preventDefault()};
 let pendingLogout=false;
-async function createKey(leaving){
-  if(viewer.has_login&&!confirm('Replace your private login code? Your previous code will stop working.'))return;
+function setupLogin(leaving){
   pendingLogout=leaving;
-  $('get-code').disabled=$('logout').disabled=true;
-  try{
-    const result=await api('login-code',{replace:viewer.has_login});
-    viewer.has_login=true;
-    $('secret').textContent=result.code;
-    $('appearance').hidden=$('settings-close').hidden=true;
-    $('save-key').hidden=false;
-    $('finish-key').textContent=leaving?'I saved it · Log out':'I saved it';
-    $('finish-key').focus();
-  }catch(e){$('settings-status').textContent=e.message}
-  finally{$('get-code').disabled=$('logout').disabled=false}
+  $('settings-status').textContent='';
+  $('appearance').hidden=true;
+  $('setup-login').hidden=false;
+  $('save-login').textContent=leaving?'Save and log out':'Save login';
+  $('setup-user').focus();
 }
-$('get-code').onclick=()=>createKey(false);
-$('copy-key').onclick=async()=>{
-  try{await navigator.clipboard.writeText($('secret').textContent);$('settings-status').textContent='Code copied. Store it privately.'}
-  catch{$('settings-status').textContent='Select and copy the code above.'}
-};
-$('finish-key').onclick=()=>{
-  $('secret').textContent=$('settings-status').textContent='';
-  $('appearance').hidden=$('settings-close').hidden=false;
-  $('save-key').hidden=true;
-  $('get-code').textContent='Replace private login code';
-  if(pendingLogout)signOut();
+function resetSetup(){
+  $('setup-login').reset();
+  $('setup-login').hidden=true;
+  $('appearance').hidden=false;
+  pendingLogout=false;
+}
+$('settings').onclose=resetSetup;
+$('get-code').onclick=()=>setupLogin(false);
+$('cancel-login').onclick=resetSetup;
+$('setup-login').onsubmit=async e=>{
+  e.preventDefault();
+  $('save-login').disabled=true;
+  try{
+    const data=await api('credentials',credentials('setup'));
+    viewer.username=data.username;
+    const leave=pendingLogout;
+    resetSetup();
+    $('get-code').disabled=true;
+    $('get-code').textContent='Username · '+viewer.username;
+    if(leave)await signOut();
+    else $('settings-status').textContent='Login saved. Use your username and password next time.';
+  }catch(err){$('settings-status').textContent=err.message}
+  finally{$('save-login').disabled=false}
 };
 async function signOut(){
   try{
@@ -573,19 +596,30 @@ async function signOut(){
   }catch(e){$('settings-status').textContent=e.message}
 }
 $('logout').onclick=()=>{
-  if(!viewer.has_login)return createKey(true);
-  if(confirm('Log out? You will need your saved login code to return.'))signOut();
+  if(!viewer.username)return setupLogin(true);
+  if(confirm('Log out? Sign back in with '+viewer.username+' and your password.'))signOut();
 };
 window.addEventListener('storage',e=>{if(e.key==='signed_out')location.replace('/')});
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+function loginMode(code){
+  enableFields(['login-user','login-pass'],!code);
+  enableFields(['login-code'],code);
+  $('switch-login').textContent=code?'Use username and password':'Use an old login code';
+  $(code?'login-code':'login-user').focus();
+}
+$('switch-login').onclick=()=>loginMode($('login-code').disabled);
 $('return-login').onclick=()=>{
-  $('account').hidden=true;$('signin').hidden=false;$('login-code').focus();
+  $('account').hidden=true;$('signin').hidden=false;loginMode(false);
 };
 $('back-create').onclick=()=>{$('signin').hidden=true;$('account').hidden=false};
 $('signin').onsubmit=async e=>{
   e.preventDefault();
-  try{await api('login',{code:$('login-code').value});location.replace('/')}
-  catch(err){inform(err.message)}
+  const legacy=!$('login-code').disabled;
+  try{
+    await api('login',legacy?{code:$('login-code').value}:credentials('login'));
+    if(legacy)sessionStorage.setItem('legacy-login','1');
+    location.replace('/');
+  }catch(err){inform(err.message)}
 };
 
 let searchTimer, searchVersion=0, memberVersion=0;
