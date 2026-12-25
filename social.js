@@ -41,17 +41,6 @@ async function compress(file,size){
   bitmap.close();
   return canvas.toDataURL('image/jpeg',.83);
 }
-function syncInstagramForm(){
-  const handle=$('handle').value.trim().replace(/^@/,'');
-  const connect=igEnabled&&!viewer?.connected&&!!handle;
-  $('save').textContent=connect?'Save & connect Instagram':viewer?'Save profile':'Create profile';
-  $('instagram').hidden=!igEnabled||!!viewer?.connected||connect;
-  $('account-note').textContent=viewer?.connected?'Instagram connected':
-    connect?'Instagram will ask you to authorize @'+handle+'. Use a Creator or Business account.':
-    !igEnabled&&handle?'Instagram sync is not configured on this site. Only your profile link will be saved.':
-    igEnabled?'Enter an Instagram username to connect a professional account, or use just your name.':'Use your name to create a profile. Instagram sync is currently unavailable.';
-}
-$('handle').addEventListener('input',syncInstagramForm);
 function edit(){
   $('timeline').hidden=true;$('account').hidden=false;
   $('account-title').textContent=$('save').textContent=viewer?'Save profile':'Create profile';
@@ -60,12 +49,8 @@ function edit(){
   $('return-login').hidden=!!viewer;
   $('bio-label').hidden=!viewer;
   $('bio').value=viewer?.bio||'';
-  $('handle').value=viewer?.handle||'';
-  $('handle').disabled=!!viewer?.connected;
   $('cancel-edit').hidden=!viewer;
-  $('instagram').hidden=!igEnabled||!!viewer?.connected;
-  $('instagram').textContent=viewer?'Connect Instagram':'Continue with Instagram';
-  syncInstagramForm();
+  $('account-note').textContent=viewer?'Your name, photo and bio belong to this website.':'You can add Instagram later from Profile.';
   avatar=viewer?.avatar||'';
   $('portrait').replaceChildren(face({name:$('display').value,avatar}));
   $('stream').scrollTop=0;
@@ -81,11 +66,7 @@ $('avatar-file').onchange=async e=>{
 $('account').onsubmit=async e=>{
   e.preventDefault();$('save').disabled=true;
   try{
-    await api('me',{name:$('display').value.trim()||$('handle').value.trim().replace(/^@/,'').slice(0,30),handle:$('handle').value,bio:$('bio').value,avatar});
-    if(igEnabled&&!viewer?.connected&&$('handle').value.trim().replace(/^@/,'')){
-      location.assign('/api/instagram');
-      return;
-    }
+    await api('me',{name:$('display').value.trim(),bio:$('bio').value,avatar});
     await boot(viewer?'Profile':'Home');
   }catch(err){inform(err.message)}
   finally{$('save').disabled=false}
@@ -171,7 +152,7 @@ function postCard(p){
   };
   actions.append(heart);
   if(p.mine){
-    if(viewer.connected)actions.append(instagramShare(p));
+    if(viewer.connected&&igEnabled)actions.append(instagramShare(p));
     const del=el('button','Delete');
     del.onclick=async()=>{
       if(!confirm('Delete this photo for everyone?'))return;
@@ -233,23 +214,54 @@ function tile(p){
   };
   return button;
 }
+async function changeInstagram(method,data){
+  try{
+    await api('instagram'+(method==='POST'?'/link':''),data,method);
+    await boot('Profile');
+    profileSource('instagram');
+  }catch(e){inform(e.message)}
+}
+function renderInstagram(){
+  const box=$('ig-account');
+  box.replaceChildren();
+  if(viewer.handle){
+    const account=el('div',null,'ig-summary');
+    const link=instagramLink(viewer);
+    link.textContent+=' ↗';
+    account.append(link,el('small',viewer.connected?'Connected':'Profile link only'));
+    const remove=el('button',viewer.connected?'Disconnect':'Remove link');
+    remove.onclick=()=>{
+      if(confirm('Remove Instagram from this website? Both accounts and their posts will stay intact.'))
+        changeInstagram('DELETE',{});
+    };
+    box.append(account,remove);
+  }
+  if(!viewer.connected){
+    if(igEnabled){
+      const link=el('a','Connect Instagram','solid');
+      link.href='/api/instagram';
+      box.append(link,el('small','Authorize a Creator or Business account to see your posts here. Your website profile stays separate.'));
+    }else box.append(el('small','Instagram post sync is unavailable. You can still add a profile link.'));
+    if(!viewer.handle){
+      const form=el('form'),input=el('input'),save=el('button','Add link','soft');
+      input.placeholder='@username';input.required=true;input.maxLength=31;
+      input.setAttribute('aria-label','Instagram username');
+      form.append(input,save);
+      form.onsubmit=e=>{e.preventDefault();changeInstagram('POST',{handle:input.value})};
+      box.append(form,el('small','This link appears beside your name on website posts.'));
+    }
+  }
+}
 function profileSource(source){
   const local=source==='posts';
   $('items').hidden=!local;
   $('ig-gallery').hidden=local;
   $('sources').dataset.source=source;
   for(const b of $('sources').children)b.setAttribute('aria-pressed',String(b.dataset.source===source));
-  if(!local){
-    if(viewer.connected&&igEnabled){
-      if(!$('ig-grid').children.length)instagramPosts();
-    }else{
-      const state=$('ig-state');
-      state.replaceChildren(el('p',igEnabled?'Connect your professional account to see and share posts.':'Instagram sync needs Meta app setup. A username only links your profile.'));
-      if(igEnabled){
-        const link=el('a',viewer.handle?'Connect @'+viewer.handle:'Connect Instagram','soft');link.href='/api/instagram';state.append(link);
-      }else if(viewer.handle)state.append(instagramLink(viewer));
-    }
-  }
+  if(local)return;
+  renderInstagram();
+  if(viewer.connected&&igEnabled&&!$('ig-grid').children.length)instagramPosts();
+  if(viewer.connected&&!igEnabled)$('ig-state').textContent='Instagram sync is temporarily unavailable.';
 }
 for(const button of $('sources').children)button.onclick=()=>profileSource(button.dataset.source);
 function renderProfile(profile){
@@ -266,11 +278,6 @@ function renderProfile(profile){
     group.append(value,el('span',label));counts.append(group);return value;
   });
   summary.append(counts);
-  if(viewer.handle&&!viewer.connected&&igEnabled){
-    const connect=el('a','Connect Instagram ↗','soft');
-    connect.href='/api/instagram';
-    summary.append(el('br'),connect);
-  }
   const controls=el('div',null,'profile-actions');
   const editBtn=el('button','Edit profile','soft'),add=el('button','New post','soft');
   editBtn.onclick=edit;add.onclick=()=>$('add').click();controls.append(editBtn,add);
@@ -316,7 +323,7 @@ function navigate(dest){
   $('items').classList.toggle('tiles',!profile.hidden);
   $('ig-grid').replaceChildren();
   $('ig-state').replaceChildren();
-  profileSource(!profile.hidden&&viewer.connected&&igEnabled?'instagram':'posts');
+  profileSource('posts');
   if(!profile.hidden)renderProfile(profile);
   if(tab==='Chats')listRooms();else loadPosts();
 }
@@ -352,10 +359,10 @@ async function boot(dest='Home'){
     dest='Profile';history.replaceState(null,'','/');
   }
   if(viewer)navigate(dest);else edit();
+  if(status&&viewer)profileSource('instagram');
   if(status&&status!=='connected'){
-    if(viewer&&!viewer.connected)profileSource('instagram');
-    inform(status==='mismatch'?'Select the Instagram account matching your username, or edit your profile.':
-      status==='linked'?'This Instagram is already linked. Log out and use Continue with Instagram.':
+    inform(status==='mismatch'?'Disconnect the previous Instagram account before switching.':
+      status==='linked'?'This Instagram is linked to another website profile.':
       'Instagram was not connected. Please try again.');
   }
 }
@@ -440,7 +447,7 @@ function updateAppearance(){
   for(const b of $('modes').children)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
   const preset=localStorage.getItem('sealed_bg')||'calm';
   const active=swatches.find(b=>b.dataset.bg===preset);
-  const tint=active?.style.backgroundColor||active?.getAttribute('style').match(/#[0-9a-f]{6}/i)?.[0];
+  const tint=active?.getAttribute('style').match(/#[0-9a-f]{6}/i)?.[0];
   document.body.style.setProperty('--tint',tint||'var(--ink)');
   document.body.classList.toggle('tinted',!!tint);
   $('tone-label').textContent=active?.ariaLabel||'Custom';
@@ -508,7 +515,7 @@ async function signOut(){
 }
 $('logout').onclick=()=>{
   if(!viewer.has_login)return createKey(true);
-  if(confirm('Log out? You will need your saved login code or connected Instagram to return.'))signOut();
+  if(confirm('Log out? You will need your saved login code to return.'))signOut();
 };
 window.addEventListener('storage',e=>{if(e.key==='signed_out')location.replace('/')});
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});

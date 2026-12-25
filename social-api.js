@@ -7,9 +7,9 @@ module.exports = (app, pool, wss) => {
   const instagram = Boolean(IG_CLIENT_ID && IG_CLIENT_SECRET && IG_REDIRECT_URI);
   // Never send OAuth credentials to the browser or persist them with posts.
   const grants = new Map();
-  function grant(session, token) {
+  function grant(session, token,member) {
     const key = hash(session);
-    const entry = {token};
+    const entry = {token,member};
     grants.set(key,entry);
     setTimeout(()=>{if(grants.get(key)===entry)grants.delete(key)},55*60000).unref();
   }
@@ -32,7 +32,7 @@ module.exports = (app, pool, wss) => {
     const [me]=await query(`SELECT m.id,m.name,m.handle,m.avatar,m.bio,m.login_hash IS NOT NULL AS has_login,m.ig IS NOT NULL AS connected
       FROM members m JOIN social_sessions s ON m.id=s.member WHERE s.token=$1 AND s.created>now()-interval '90 days'`,hash(cookie(req,'social')||''));
     req.me=me;
-    if(!me&&!['/me','/login','/logout','/instagram','/instagram/callback'].includes(req.path))return res.sendStatus(401);
+    if(!me&&!['/me','/login','/logout'].includes(req.path))return res.sendStatus(401);
     next();
   }));
   app.post('/api/login-code',route(async(req,res)=>{
@@ -59,7 +59,7 @@ module.exports = (app, pool, wss) => {
   }));
   app.get('/api/me',(req,res)=>res.json({me:req.me||null,instagram}));
   app.post('/api/me',route(async(req,res)=>{
-    const name=clean(req.body.name,30), handle=req.me?.connected?req.me.handle:clean(req.body.handle,32).replace(/^@/,'');
+    const name=clean(req.body.name,30), handle=req.me?.handle||'';
     const bio=clean(req.body.bio,160);
     const avatar=req.body.avatar??req.me?.avatar??'';
     if(!name || !/^[\w.]{0,30}$/.test(handle)|| (avatar && (!jpeg(avatar)||avatar.length>160000)))
@@ -69,6 +69,19 @@ module.exports = (app, pool, wss) => {
       const [row]=await query('INSERT INTO members(name,handle,avatar,bio) VALUES($1,$2,$3,$4) RETURNING id',name,handle,avatar,bio);
       await login(res,row.id);
     }
+    res.json({ok:true});
+  }));
+  app.post('/api/instagram/link',route(async(req,res)=>{
+    const handle=clean(req.body.handle,32).replace(/^@/,'');
+    if(req.me.connected||! /^(?!.*\.\.)[a-zA-Z0-9_](?:[a-zA-Z0-9_.]{0,28}[a-zA-Z0-9_])?$/.test(handle))
+      return res.status(400).json({error:'Enter a valid Instagram username.'});
+    await query('UPDATE members SET handle=$1 WHERE id=$2 AND ig IS NULL',handle,req.me.id);
+    res.json({ok:true});
+  }));
+  app.delete('/api/instagram',route(async(req,res)=>{
+    await query("UPDATE members SET ig=NULL, handle='' WHERE id=$1",req.me.id);
+    for(const [key,entry] of grants)if(entry.member===req.me.id)grants.delete(key);
+    res.clearCookie('igstate',options);
     res.json({ok:true});
   }));
   app.get('/api/instagram',(req,res)=>{
@@ -91,19 +104,10 @@ module.exports = (app, pool, wss) => {
       if(!token.access_token)throw Error();
       const info=await (await fetch('https://graph.instagram.com/me?fields=user_id,username',{headers:{Authorization:'Bearer '+token.access_token}})).json();
       if(!info.username||!(info.user_id||info.id))throw Error();
-      if(req.me?.handle&&!req.me.connected&&req.me.handle.toLowerCase()!==info.username.toLowerCase()){
-        return res.redirect('/?ig=mismatch');
-      }
       const uid=String(info.user_id||info.id);
-      let session=cookie(req,'social');
-      if(req.me){
-        const linked=await query('UPDATE members SET ig=$1,handle=$2 WHERE id=$3 AND (ig IS NULL OR ig=$1) RETURNING id',uid,info.username,req.me.id);
-        if(!linked.length)throw Error();
-      }else{
-        const [user]=await query('INSERT INTO members(ig,name,handle) VALUES($1,$2,$2) ON CONFLICT(ig) DO UPDATE SET handle=excluded.handle RETURNING id',uid,info.username);
-        session=await login(res,user.id);
-      }
-      grant(session,token.access_token);
+      const linked=await query('UPDATE members SET ig=$1,handle=$2 WHERE id=$3 AND (ig IS NULL OR ig=$1) RETURNING id',uid,info.username,req.me.id);
+      if(!linked.length)return res.redirect('/?ig=mismatch');
+      grant(cookie(req,'social'),token.access_token,req.me.id);
       res.redirect('/?ig=connected');
     }catch(e){res.redirect(e.code==='23505'?'/?ig=linked':'/?ig=error')}
   });
