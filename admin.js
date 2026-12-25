@@ -1,7 +1,7 @@
 const crypto=require('node:crypto');
 const express=require('express');
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const pages={overview:'Overview',members:'Members',posts:'Posts',requests:'Requests',activity:'Activity'};
+const pages={overview:'Overview',members:'Members',posts:'Posts',recovery:'Recovery',requests:'Requests',activity:'Activity'};
 const rules={
   ban:'UPDATE members SET banned=true WHERE id=$1 AND NOT banned RETURNING id',
   unban:'UPDATE members SET banned=false WHERE id=$1 AND banned RETURNING id',
@@ -12,7 +12,7 @@ const rules={
   approve:"UPDATE appeals SET status='approved' WHERE id=$1 AND status='pending' RETURNING member",
   reject:"UPDATE appeals SET status='declined' WHERE id=$1 AND status='pending' RETURNING member"
 };
-module.exports=({app,pool,query,route,hash,cookie,random,wss,grants})=>{
+module.exports=({app,pool,query,route,hash,cookie,random,wss,grants,recovery})=>{
   const router=express.Router(),sessions=new Map(),attempts=new Map();
   const password=process.env.ADMIN_PASSWORD||'';
   const local=process.argv.includes('--local');
@@ -55,6 +55,17 @@ module.exports=({app,pool,query,route,hash,cookie,random,wss,grants})=>{
   router.post('/logout',(req,res)=>{
     sessions.delete(req.key);res.clearCookie('admin_session',opts).redirect(303,'/admin/login');
   });
+  router.post('/recovery',route(async(req,res)=>{
+    const issue=req.body.action==='issue',id=Number(req.body.id);
+    if(!Number.isSafeInteger(id)||(!issue&&req.body.action!=='close')||(issue&&req.body.verified!=='yes'))return res.sendStatus(400);
+    const result=await recovery.decide(id,issue);
+    if(!result||!issue)return res.redirect(303,'/admin/recovery');
+    res.send(layout('One-time code',`<main class="entry"><section><h1>One-time code</h1>
+      <p>Member #${result.member} · Request ${escape(result.ref)}</p>
+      <h2><code>${result.code.match(/.{4}/g).join('-')}</code></h2>
+      <p>Shown once. Expires in 15 minutes. Send privately to the verified owner only.</p>
+      <a href="/admin/recovery">← Recovery requests</a></section></main>`));
+  }));
   router.post('/action',route(async(req,res)=>{
     const {action,confirm}=req.body,id=Number(req.body.id);
     if(!Object.hasOwn(rules,action)||!Number.isSafeInteger(id)||id<1)return res.sendStatus(400);
@@ -64,6 +75,7 @@ module.exports=({app,pool,query,route,hash,cookie,random,wss,grants})=>{
       let keys=[];
       if(['ban','delete'].includes(action)){
         await run('SELECT id FROM members WHERE id=$1 FOR UPDATE');
+        await run('DELETE FROM recoveries WHERE member=$1');
         keys=await run('DELETE FROM social_sessions WHERE member=$1 RETURNING token');
       }
       if(action==='delete'){
@@ -116,10 +128,14 @@ module.exports=({app,pool,query,route,hash,cookie,random,wss,grants})=>{
     const term=String(req.query.q||'').trim().slice(0,60);
     const offset=Math.min(10000000,Math.max(0,parseInt(req.query.start)||0));
     let body='',rows;
+    if(page==='recovery'||page==='overview'){
+      const [pending]=await query("SELECT count(*) AS n FROM recoveries WHERE digest IS NULL AND created>now()-interval '24 hours'");
+      body=`<a href="/admin/recovery">Account recovery · ${pending.n} pending matches →</a>`;
+    }
     if(page==='overview'){
       const [counts]=await query(`SELECT (SELECT count(*) FROM members) members,(SELECT count(*) FROM photos) posts,
         (SELECT count(*) FROM appeals WHERE status='pending') requests,(SELECT count(*) FROM members WHERE banned) banned`);
-      body='<div class="metrics">'+Object.entries(counts).map(([key,n])=>`<a href="/admin/${key==='banned'?'members?banned=1':key}">${key==='requests'?'Pending requests':key}<strong>${n}</strong></a>`).join('')+'</div><h2>Recent actions</h2>';
+      body+='<div class="metrics">'+Object.entries(counts).map(([key,n])=>`<a href="/admin/${key==='banned'?'members?banned=1':key}">${key==='requests'?'Pending requests':key}<strong>${n}</strong></a>`).join('')+'</div><h2>Recent actions</h2>';
     }
     if(page==='members'){
       body=`<form class="search"><input type="search" name="q" value="${escape(term)}" placeholder="Name, @handle or ID"><button>Search</button><a href="/admin/members">All</a><a href="/admin/members?banned=1">Banned</a></form>`;
@@ -129,6 +145,12 @@ module.exports=({app,pool,query,route,hash,cookie,random,wss,grants})=>{
         ORDER BY id DESC LIMIT 21 OFFSET $3`,term.replace(/^@/,''),req.query.banned==='1',offset);
     }
     if(page==='posts')rows=await query('SELECT p.id,p.caption,m.name,p.author FROM photos p JOIN members m ON m.id=p.author ORDER BY p.id DESC LIMIT 21 OFFSET $1',offset);
+    if(page==='recovery'){
+      body+='<p>Match the request reference and verify ownership through a previously linked account or trusted contact. A name, ID or reference alone is insufficient. Decline if unsure.</p>';
+      rows=await query(`SELECT r.id,r.ref,r.created,r.expires,r.member,m.name,m.username,CASE WHEN m.ig IS NOT NULL THEN m.handle END AS handle
+        FROM recoveries r JOIN members m ON m.id=r.member WHERE NOT m.banned AND r.created>now()-interval '24 hours'
+        AND (r.expires IS NULL OR r.expires>now()) ORDER BY r.id DESC LIMIT 21 OFFSET $1`,offset);
+    }
     if(page==='requests')rows=await query("SELECT a.*,m.name FROM appeals a JOIN members m ON m.id=a.member ORDER BY (status='pending') DESC,a.id DESC LIMIT 21 OFFSET $1",offset);
     if(page==='activity'||page==='overview')rows=await query('SELECT * FROM moderation ORDER BY id DESC LIMIT 21 OFFSET $1',offset);
     for(const r of rows.slice(0,page==='overview'?5:20)){
@@ -141,6 +163,10 @@ module.exports=({app,pool,query,route,hash,cookie,random,wss,grants})=>{
         image=`<a href="/admin/image/${r.id}"><img loading="lazy" class="photo" alt="View photo" src="/admin/image/${r.id}"></a>`;
         info=`<b>${escape(r.name)} · Member #${r.author}</b><p>${escape(r.caption)}</p><small>Post #${r.id}</small>`;
         controls=button('remove',r.id,'Delete post');
+      }else if(page==='recovery'){
+        info=`<b>${escape(r.name)} · #${r.member}</b><p>Login · ${escape(r.username||'Not set')}<br>Instagram · ${r.handle?'@'+escape(r.handle):'Not linked'}</p><strong>${escape(r.ref)}</strong><p>${new Date(r.created).toUTCString()}</p>`;
+        const fields=csrf+'<input type="hidden" name="id" value="'+r.id+'">';
+        controls=(r.expires?'<p>Issued · expires '+new Date(r.expires).toUTCString()+'</p>':`<form method="post" action="/admin/recovery">${fields}<label><input type="checkbox" name="verified" value="yes" required> Owner verified</label><button name="action" value="issue">Generate code</button></form>`)+`<form method="post" action="/admin/recovery">${fields}<button name="action" value="close">${r.expires?'Revoke':'Decline'}</button></form>`;
       }else if(page==='requests'){
         info=`<b>${escape(r.name)} · Member #${r.member}</b><p>Restore posting access · #${r.id}</p><small>${escape(r.status)}</small>`;
         if(r.status==='pending')controls=button('approve',r.id,'Approve')+button('reject',r.id,'Decline');

@@ -38,3 +38,4 @@ input{background:white;border:1px solid #d0d7e2;font:inherit;border-radius:12px;
 .entry button{width:100%;padding:14px}
 .entry p[role]{color:#b12734;margin:18px 0}
 @media(max-width:740px){.metrics{grid-template-columns:1fr 1fr}article{padding:14px}aside{width:100%}button,summary,nav a{font-size:13px;padding:11px}nav{gap:0}}
+input[type=checkbox]{width:auto}aside label{display:block;padding:8px 0}code{overflow-wrap:anywhere}.entry section{min-width:0;max-width:400px}.entry section a{display:block;margin-top:20px}

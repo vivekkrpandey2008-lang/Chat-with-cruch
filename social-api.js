@@ -34,7 +34,7 @@ module.exports = (app, pool, wss) => {
   const clean = (x,n) => typeof x==='string' ? x.trim().slice(0,n) : '';
   const jpeg = x => typeof x==='string' && x.length<1800000 && /^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/=]+$/.test(x);
   const route = fn => async(req,res,next)=>{try{await fn(req,res,next)}catch(e){console.error('Social API',e.code);res.status(503).json({error:'Service unavailable. Please try again.'})}};
-  require('./admin')({app,pool,query,route,hash,cookie,random,wss,grants});
+
   async function login(res,id){
     const token=random();
     await query("INSERT INTO social_sessions(token,member) VALUES($1,$2)",hash(token),id);
@@ -47,7 +47,7 @@ module.exports = (app, pool, wss) => {
     const [me]=await query(`SELECT m.id,m.username,m.name,m.restricted,CASE WHEN m.ig IS NOT NULL THEN m.handle END AS handle,m.avatar,m.bio,m.login_hash IS NOT NULL AS has_login,m.ig IS NOT NULL AS connected
       FROM members m JOIN social_sessions s ON m.id=s.member WHERE NOT m.banned AND s.token=$1 AND s.created>now()-interval '90 days'`,hash(cookie(req,'social')||''));
     req.me=me;
-    if(!me&&!['/me','/login','/logout'].includes(req.path))return res.sendStatus(401);
+    if(!me&&!['/me','/login','/logout','/recovery','/recovery/reset'].includes(req.path))return res.sendStatus(401);
     next();
   }));
   app.get('/api/post-access',route(async(req,res)=>{
@@ -70,6 +70,8 @@ module.exports = (app, pool, wss) => {
     res.status(429).json({error:'Please wait five minutes before trying again.'});
     return true;
   }
+  const recovery=require('./recovery')({app,pool,query,route,limited,hash,random,grants,wss});
+  require('./admin')({app,pool,query,route,hash,cookie,random,wss,grants,recovery});
   const usernameOf=body=>typeof body.username==='string'?body.username.trim().toLowerCase():'';
   async function saveCredentials(req,res,profile){
     if(limited(req,res))return;
@@ -313,6 +315,7 @@ module.exports = (app, pool, wss) => {
     await query('CREATE TABLE IF NOT EXISTS moderation(id SERIAL PRIMARY KEY,action TEXT,target INT,created TIMESTAMPTZ DEFAULT now())');
     await query('ALTER TABLE members ADD COLUMN IF NOT EXISTS username TEXT UNIQUE');
     await query('ALTER TABLE members ADD COLUMN IF NOT EXISTS password_hash TEXT');
+    await recovery.init();
     app.locals.chatSession=async(req,ws)=>{
       ws.sessionKey=hash(cookie(req,'social')||'');
       const [session]=await query("SELECT member FROM social_sessions WHERE member IN (SELECT id FROM members WHERE NOT banned) AND token=$1 AND created>now()-interval '90 days'",ws.sessionKey);

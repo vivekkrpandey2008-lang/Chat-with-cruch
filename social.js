@@ -413,7 +413,7 @@ async function boot(dest='Home'){
     }
   }else{
     edit();
-    if(localStorage.getItem('signed_out'))$('return-login').click();
+    if(location.hash==='#login'||localStorage.getItem('signed_out'))$('return-login').click();
   }
   if(status&&viewer)profileSource('instagram');
   if(status&&status!=='connected'){

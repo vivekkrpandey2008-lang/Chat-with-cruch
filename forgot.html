@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Recover account · Elomeno7</title>
+<style>
+:root{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif;--ink:#16171b;--bg:#f2f4f7;--paper:#fff;--muted:#596272}
+@media(prefers-color-scheme:dark){:root{--ink:#fafafa;--bg:#0d0e10;--paper:#191a1f;--muted:#babdc5}}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);margin:0;display:grid;place-items:center;min-height:100dvh;padding:16px}
+main{width:min(100%,420px);padding:clamp(18px,6vw,32px);background:var(--paper);border-radius:28px;box-shadow:0 20px 56px #0001}
+h1{letter-spacing:-.05em;font-size:32px;margin:22px 0 8px}
+p{color:var(--muted);margin:8px 0 18px}
+a{color:inherit;text-underline-offset:4px}
+input,button{font:inherit;display:block;width:100%;background:var(--bg);border:1px solid #8883;color:inherit;padding:14px;border-radius:16px;margin:6px 0 14px}
+button{cursor:pointer;background:var(--ink);color:var(--paper);font-weight:600}
+button.secondary{background:transparent;color:inherit}
+output{color:light-dark(#b02532,#ff9696)}
+strong{letter-spacing:.06em;overflow-wrap:anywhere}
+</style></head>
+<body><main>
+<a href="/#login">← Back to login</a>
+<section id="start">
+<h1>Forgot password?</h1>
+<p>Request help from the Elomeno7 admin. You don’t need your old password.</p>
+<form id="request">
+<label>Username, display name or member ID<input required maxlength="60" autocomplete="username" placeholder="Your name or #123" id="identifier"></label>
+<button>Request admin access</button>
+</form>
+<button class="secondary" id="already">I have a code</button>
+</section>
+<section id="verify" hidden>
+<h1>Reset password</h1>
+<div hidden id="ticket">
+<p>Request <strong id="ref"></strong> · valid for 24 hours</p>
+<p>If the account matches, the admin can review your request. Send the reference from your linked account. Never send your password.</p>
+</div>
+<a href="https://ig.me/m/elomeno7" rel="noreferrer" target="_blank">Message admin · @elomeno7 ↗</a>
+<p>After verification, enter the one-time code within 15 minutes.</p>
+<form id="reset">
+<label>One-time code<input id="code" required autocomplete="one-time-code" spellcheck="false" placeholder="Paste your code"></label>
+<label>Username for older profiles<input id="username" autocomplete="username" placeholder="Leave blank if already set" maxlength="30"></label>
+<label>New password<input id="newpass" type="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder="At least 8 characters"></label>
+<label>Confirm password<input id="confirm" type="password" autocomplete="new-password" required></label>
+<button>Reset password</button>
+</form>
+<a href="/forgot">Start again</a>
+</section>
+<section id="done" hidden><h1>Password saved</h1><p>All previous sessions have ended. Log in with <strong id="user"></strong> and your new password.</p><a href="/#login">Log in →</a></section>
+<output role="alert" id="error"></output>
+</main><script src="/forgot.js"></script></body></html>
