@@ -1,0 +1,12 @@
+:root{color-scheme:light dark;font:17px/1.6 system-ui,sans-serif}
+body{margin:auto;max-width:40rem;padding:2rem 6vw 5rem}
+header,footer{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;font-size:.9rem}
+header{padding-bottom:1rem;border-bottom:1px solid #8886}
+footer{margin-top:3rem;border-top:1px solid #8886;padding-top:1rem}
+a{color:inherit;text-underline-offset:.22em}
+h1{font-size:clamp(2rem,7vw,3rem);letter-spacing:-.05em;line-height:1.1;margin:1em 0 .5em}
+h2{font-size:1.2rem;letter-spacing:-.02em;margin:2rem 0 .4rem}
+p{margin:.5rem 0}
+ol{padding-left:1.4rem}
+li{margin-bottom:.6rem}
+aside{background:#8881;border-radius:1rem;padding:1rem 1.2rem;margin-top:1.6rem}

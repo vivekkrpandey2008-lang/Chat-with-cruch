@@ -9,7 +9,10 @@ const app = express();
 const local = process.argv.includes('--local');
 app.use('/node_modules/@shayxo.dev/liquidglass', express.static(path.join(__dirname,'node_modules/@shayxo.dev/liquidglass')));
 app.get('/', (req,res)=>res.sendFile(path.join(__dirname,'index.html')));
-for(const file of ['index.html','silk.webp','app.js','bg.js','glass.js','style.css','social.js','social.css']){
+for (const page of ['privacy', 'data-deletion']) {
+  app.get('/'+page, (req,res) => res.sendFile(path.join(__dirname,page+'.html')));
+}
+for(const file of ['policy.css','index.html','silk.webp','app.js','bg.js','glass.js','style.css','social.js','social.css']){
   app.get('/'+file,(req,res)=>res.sendFile(path.join(__dirname,file)));
 }
 
