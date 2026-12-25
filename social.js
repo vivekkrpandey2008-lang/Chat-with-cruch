@@ -214,9 +214,9 @@ function tile(p){
   };
   return button;
 }
-async function changeInstagram(method,data){
+async function disconnectInstagram(){
   try{
-    await api('instagram'+(method==='POST'?'/link':''),data,method);
+    await api('instagram',{},'DELETE');
     await boot('Profile');
     profileSource('instagram');
   }catch(e){inform(e.message)}
@@ -224,32 +224,26 @@ async function changeInstagram(method,data){
 function renderInstagram(){
   const box=$('ig-account');
   box.replaceChildren();
-  if(viewer.handle){
+  if(viewer.connected&&viewer.handle){
     const account=el('div',null,'ig-summary');
     const link=instagramLink(viewer);
     link.textContent+=' ↗';
-    account.append(link,el('small',viewer.connected?'Connected':'Profile link only'));
-    const remove=el('button',viewer.connected?'Disconnect':'Remove link');
+    account.append(link,el('small','Connected'));
+    const remove=el('button','Disconnect');
     remove.onclick=()=>{
       if(confirm('Remove Instagram from this website? Both accounts and their posts will stay intact.'))
-        changeInstagram('DELETE',{});
+        disconnectInstagram();
     };
     box.append(account,remove);
   }
   if(!viewer.connected){
-    if(igEnabled){
-      const link=el('a','Connect Instagram','solid');
-      link.href='/api/instagram';
-      box.append(link,el('small','Authorize a Creator or Business account to see your posts here. Your website profile stays separate.'));
-    }else box.append(el('small','Instagram post sync is unavailable. You can still add a profile link.'));
-    if(!viewer.handle){
-      const form=el('form'),input=el('input'),save=el('button','Add link','soft');
-      input.placeholder='@username';input.required=true;input.maxLength=31;
-      input.setAttribute('aria-label','Instagram username');
-      form.append(input,save);
-      form.onsubmit=e=>{e.preventDefault();changeInstagram('POST',{handle:input.value})};
-      box.append(form,el('small','This link appears beside your name on website posts.'));
-    }
+    const connect=el(igEnabled?'a':'button','Connect Instagram','solid');
+    if(igEnabled)connect.href='/api/instagram';
+    else connect.disabled=true;
+    const note=el('small',igEnabled
+      ? 'Sign in on Instagram to connect your Creator or Business account. Your username will appear on your profile and posts.'
+      : 'Instagram connection is not available yet. You can still use your website profile.');
+    box.append(connect,note);
   }
 }
 function profileSource(source){

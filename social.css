@@ -263,10 +263,9 @@ body :is(.brand-mark,.theme-btn,#dock button,#add,#dismiss,.reactions button,.ca
 #network .summary a.soft{margin:12px 0 0;padding:9px 14px;display:inline-block}
 
 #ig-account{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center;padding:20px 0}
-#ig-account>:is(form,small,.solid){grid-column:1/-1}
+#ig-account>:is(small,.solid){grid-column:1/-1}
 #ig-account .ig-summary{display:grid;gap:3px;overflow-wrap:anywhere;font-weight:600}
 #ig-account small{color:var(--muted);line-height:1.45;font-weight:400}
 #ig-account .solid{text-align:center}
-#ig-account form{display:flex;gap:8px}
-#network #ig-account input{min-width:0;flex:1;padding:12px;background:var(--wash);border-radius:14px}
 #network #ig-account .ig-summary+button{color:#d44b52;font-size:14px}
+#network #ig-account button:disabled{opacity:.52;cursor:not-allowed}

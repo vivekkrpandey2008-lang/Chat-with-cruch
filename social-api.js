@@ -29,7 +29,7 @@ module.exports = (app, pool, wss) => {
   app.use('/api',express.json({limit:'2mb'}),route(async(req,res,next)=>{
     res.set('Cache-Control','no-store');
     if(req.method!=='GET' && !req.is('application/json'))return res.sendStatus(415);
-    const [me]=await query(`SELECT m.id,m.name,m.handle,m.avatar,m.bio,m.login_hash IS NOT NULL AS has_login,m.ig IS NOT NULL AS connected
+    const [me]=await query(`SELECT m.id,m.name,CASE WHEN m.ig IS NOT NULL THEN m.handle END AS handle,m.avatar,m.bio,m.login_hash IS NOT NULL AS has_login,m.ig IS NOT NULL AS connected
       FROM members m JOIN social_sessions s ON m.id=s.member WHERE s.token=$1 AND s.created>now()-interval '90 days'`,hash(cookie(req,'social')||''));
     req.me=me;
     if(!me&&!['/me','/login','/logout'].includes(req.path))return res.sendStatus(401);
@@ -59,23 +59,16 @@ module.exports = (app, pool, wss) => {
   }));
   app.get('/api/me',(req,res)=>res.json({me:req.me||null,instagram}));
   app.post('/api/me',route(async(req,res)=>{
-    const name=clean(req.body.name,30), handle=req.me?.handle||'';
+    const name=clean(req.body.name,30);
     const bio=clean(req.body.bio,160);
     const avatar=req.body.avatar??req.me?.avatar??'';
-    if(!name || !/^[\w.]{0,30}$/.test(handle)|| (avatar && (!jpeg(avatar)||avatar.length>160000)))
-      return res.status(400).json({error:'Check your name, Instagram username or profile photo.'});
-    if(req.me) await query('UPDATE members SET name=$1,handle=$2,avatar=$3,bio=$5 WHERE id=$4',name,handle,avatar,req.me.id,bio);
+    if(!name || (avatar && (!jpeg(avatar)||avatar.length>160000)))
+      return res.status(400).json({error:'Check your name or profile photo.'});
+    if(req.me) await query('UPDATE members SET name=$1,avatar=$2,bio=$3 WHERE id=$4',name,avatar,bio,req.me.id);
     else {
-      const [row]=await query('INSERT INTO members(name,handle,avatar,bio) VALUES($1,$2,$3,$4) RETURNING id',name,handle,avatar,bio);
+      const [row]=await query('INSERT INTO members(name,avatar,bio) VALUES($1,$2,$3) RETURNING id',name,avatar,bio);
       await login(res,row.id);
     }
-    res.json({ok:true});
-  }));
-  app.post('/api/instagram/link',route(async(req,res)=>{
-    const handle=clean(req.body.handle,32).replace(/^@/,'');
-    if(req.me.connected||! /^(?!.*\.\.)[a-zA-Z0-9_](?:[a-zA-Z0-9_.]{0,28}[a-zA-Z0-9_])?$/.test(handle))
-      return res.status(400).json({error:'Enter a valid Instagram username.'});
-    await query('UPDATE members SET handle=$1 WHERE id=$2 AND ig IS NULL',handle,req.me.id);
     res.json({ok:true});
   }));
   app.delete('/api/instagram',route(async(req,res)=>{
@@ -89,7 +82,7 @@ module.exports = (app, pool, wss) => {
     const state=random();
     res.cookie('igstate',hash(state+':'+(cookie(req,'social')||'')),{...options,maxAge:600000});
     res.redirect('https://www.instagram.com/oauth/authorize?'+new URLSearchParams({
-      client_id:IG_CLIENT_ID,redirect_uri:IG_REDIRECT_URI,response_type:'code',scope:'instagram_business_basic,instagram_business_content_publish',state
+      client_id:IG_CLIENT_ID,redirect_uri:IG_REDIRECT_URI,response_type:'code',force_authentication:'1',enable_fb_login:'0',scope:'instagram_business_basic,instagram_business_content_publish',state
     }));
   });
   app.get('/api/instagram/callback',async(req,res)=>{
@@ -103,7 +96,7 @@ module.exports = (app, pool, wss) => {
       const token=await (await fetch('https://api.instagram.com/oauth/access_token',{method:'POST',body})).json();
       if(!token.access_token)throw Error();
       const info=await (await fetch('https://graph.instagram.com/me?fields=user_id,username',{headers:{Authorization:'Bearer '+token.access_token}})).json();
-      if(!info.username||!(info.user_id||info.id))throw Error();
+      if(!/^[a-zA-Z0-9_.]{1,30}$/.test(info.username||'')||!(info.user_id||info.id))throw Error();
       const uid=String(info.user_id||info.id);
       const linked=await query('UPDATE members SET ig=$1,handle=$2 WHERE id=$3 AND (ig IS NULL OR ig=$1) RETURNING id',uid,info.username,req.me.id);
       if(!linked.length)return res.redirect('/?ig=mismatch');
@@ -189,7 +182,7 @@ module.exports = (app, pool, wss) => {
     res.json(stats);
   }));
   app.get('/api/posts',route(async(req,res)=>{
-    const rows=await query(`SELECT p.id,p.caption,p.instagram_id IS NOT NULL AS published,p.created,m.name,m.handle,m.avatar,m.id=$1 AS mine,
+    const rows=await query(`SELECT p.id,p.caption,p.instagram_id IS NOT NULL AS published,p.created,m.name,CASE WHEN m.ig IS NOT NULL THEN m.handle END AS handle,m.avatar,m.id=$1 AS mine,
       (SELECT count(*)::int FROM hearts WHERE post=p.id) AS likes,
       EXISTS(SELECT 1 FROM hearts WHERE post=p.id AND member=$1) AS liked
       FROM photos p JOIN members m ON m.id=p.author WHERE p.id<$2 AND ($3=false OR m.id=$1) ORDER BY p.id DESC LIMIT 12`,
