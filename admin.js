@@ -3,6 +3,7 @@ const express=require('express');
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pages={overview:'Overview',members:'Members',logins:'Logins',posts:'Posts',recovery:'Recovery',requests:'Requests',activity:'Activity'};
 const rules={
+  logout:'SELECT id FROM members WHERE id=$1',
   ban:'UPDATE members SET banned=true WHERE id=$1 AND NOT banned RETURNING id',
   unban:'UPDATE members SET banned=false WHERE id=$1 AND banned RETURNING id',
   restrict:'UPDATE members SET restricted=true WHERE id=$1 AND NOT restricted RETURNING id',
@@ -55,15 +56,36 @@ module.exports=({app,pool,query,route,hash,cookie,random,wss,grants,recovery})=>
   router.post('/logout',(req,res)=>{
     sessions.delete(req.key);res.clearCookie('admin_session',opts).redirect(303,'/admin/login');
   });
+  router.get('/members/:id/history',route(async(req,res)=>{
+    const id=Number(req.params.id);
+    if(!Number.isSafeInteger(id)||id<1)return res.sendStatus(404);
+    const [member]=await query('SELECT name FROM members WHERE id=$1',id);
+    if(!member)return res.sendStatus(404);
+    const start=Math.max(0,parseInt(req.query.start)||0);
+    const events=await query(`SELECT action,created FROM moderation WHERE target=$1 AND action IN ('Password set','Password reset')
+      ORDER BY created DESC,id DESC LIMIT 21 OFFSET $2`,id,start);
+    const entries=events.slice(0,20).map(e=>`<article><div><b>${escape(e.action)}</b><p>${new Date(e.created).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'medium'})} IST</p></div></article>`).join('');
+    res.send(layout('Last Password Change History',`<main><header><a href="/admin/members?q=${id}">← Members</a></header>
+      <b>${escape(member.name)} · #${id}</b><h1>Last Password Change History</h1>
+      ${entries||'<p>No recorded password changes.</p>'}
+      <footer>${start?'<a href="?start='+Math.max(0,start-20)+'">Newer</a>':''}${events.length>20?'<a href="?start='+(start+20)+'">Older</a>':''}</footer></main>`));
+  }));
   router.post('/recovery',route(async(req,res)=>{
-    const issue=req.body.action==='issue',id=Number(req.body.id);
+    const direct=req.body.action==='member-reset';
+    const issue=direct||req.body.action==='issue';
+    let id=Number(req.body.id);
     if(!Number.isSafeInteger(id)||(!issue&&req.body.action!=='close')||(issue&&req.body.verified!=='yes'))return res.sendStatus(400);
+    if(direct){
+      const [ticket]=await query('INSERT INTO recoveries(ref,member) SELECT $1,id FROM members WHERE id=$2 AND NOT banned RETURNING id',random().slice(0,12).toUpperCase(),id);
+      if(!ticket)return res.sendStatus(409);
+      id=ticket.id;
+    }
     const result=await recovery.decide(id,issue);
     if(!result||!issue)return res.redirect(303,'/admin/recovery');
     res.send(layout('One-time code',`<main class="entry"><section><h1>One-time code</h1>
       <p>Member #${result.member} · Request ${escape(result.ref)}</p>
       <h2><code>${result.code.match(/.{4}/g).join('-')}</code></h2>
-      <p>Shown once. Expires in 15 minutes. Send privately to the verified owner only.</p>
+      <p>Shown once. Expires in 15 minutes. Send privately to the verified owner only. They can select “I have a code” on <a href="/forgot">Forgot password</a>.</p>
       <a href="/admin/recovery">← Recovery requests</a></section></main>`));
   }));
   router.post('/action',route(async(req,res)=>{
@@ -73,7 +95,7 @@ module.exports=({app,pool,query,route,hash,cookie,random,wss,grants,recovery})=>
     const work=async client=>{
       const run=async sql=>(await client.query(sql,[id])).rows;
       let keys=[];
-      if(['ban','delete'].includes(action)){
+      if(['ban','delete','logout'].includes(action)){
         await run('SELECT id FROM members WHERE id=$1 FOR UPDATE');
         await run('DELETE FROM recoveries WHERE member=$1');
         keys=await run('DELETE FROM social_sessions WHERE member=$1 RETURNING token');
@@ -103,7 +125,7 @@ module.exports=({app,pool,query,route,hash,cookie,random,wss,grants,recovery})=>
       catch(e){await client.query('ROLLBACK');throw e}
       finally{client.release()}
     }
-    if(['ban','delete'].includes(action)){
+    if(['ban','delete','logout'].includes(action)){
       for(const [k,g] of grants)if(g.member===id)grants.delete(k);
       for(const ws of wss.clients)if(keys.some(k=>k.token===ws.sessionKey))ws.close(1008,'Account unavailable');
     }
@@ -180,13 +202,23 @@ module.exports=({app,pool,query,route,hash,cookie,random,wss,grants,recovery})=>
       if(page==='members'){
         const portrait=r.avatar?`<img loading="lazy" alt="" src="${escape(r.avatar)}">`:`<span class="initial">${escape(Array.from(r.name)[0])}</span>`;
         const fields=[
-          ['Username',r.username||'Not set'],['Password',r.has_password?'Set':'Not set'],
+          ['Username',r.username||'Not set'],
           ['Instagram',r.handle?'@'+r.handle:'Not linked'],['Posting',r.banned?'Blocked':r.restricted?'Paused':'Allowed'],
           ['Website posts',r.posts],['Bio',r.bio||'No bio yet']
         ];
         info=`<details class="member-card"><summary>${portrait}<span><b>${escape(r.name)} · #${r.id}</b>
           <small>${r.posts} posts · ${r.banned?'Banned':'Active'}${r.restricted?' · Posting paused':''}</small></span></summary>
-          <dl>${fields.map(([label,value])=>'<dt>'+label+'</dt><dd>'+escape(value)+'</dd>').join('')}</dl></details>`;
+          <dl>${fields.map(([label,value])=>'<dt>'+label+'</dt><dd>'+escape(value)+'</dd>').join('')}</dl>
+          <details class="security"><summary>Password · ${r.has_password?'Set':'Not set'}</summary>
+            <a href="/admin/members/${r.id}/history">Last Password Change History →</a>
+            <details><summary>Reset Password</summary>
+              ${r.banned?'Unavailable for banned accounts.':`<form method="post" action="/admin/recovery">${csrf}<input type="hidden" name="id" value="${r.id}">
+                <p>Verify the owner through a trusted contact before sending a one-time code. The owner chooses the new password.</p>
+                <label><input type="checkbox" name="verified" value="yes" required> Owner verified</label>
+                <button name="action" value="member-reset">Generate reset code</button></form>`}
+            </details>
+            <details><summary>Logout All Devices</summary><p>End all sessions and cancel recovery codes for member #${r.id}?</p>${button('logout',r.id,'Confirm logout')}</details>
+          </details></details>`;
         controls=(r.banned?button('unban',r.id,'Unban'):button('ban',r.id,'Ban'))+(r.restricted?button('restore',r.id,'Allow posts'):button('restrict',r.id,'Pause posts'))+button('delete',r.id,'Delete account');
       }else if(page==='posts'){
         image=`<a href="/admin/image/${r.id}"><img loading="lazy" class="photo" alt="View photo" src="/admin/image/${r.id}"></a>`;

@@ -85,8 +85,8 @@ module.exports = (app, pool, wss) => {
     const digest=salt+':'+(await derive(password,salt,64)).toString('hex');
     let rows;
     try{
-      rows=profile?await query('INSERT INTO members(name,avatar,bio,username,password_hash) VALUES($1,$2,$3,$4,$5) RETURNING id',...profile,username,digest)
-        :await query('UPDATE members SET username=$1,password_hash=$2 WHERE id=$3 AND username IS NULL AND NOT banned RETURNING id',username,digest,req.me.id);
+      rows=profile?await query(`WITH saved AS (INSERT INTO members(name,avatar,bio,username,password_hash) VALUES($1,$2,$3,$4,$5) RETURNING id) INSERT INTO moderation(action,target) SELECT 'Password set',id FROM saved RETURNING target AS id`,...profile,username,digest)
+        :await query(`WITH saved AS (UPDATE members SET username=$1,password_hash=$2 WHERE id=$3 AND username IS NULL AND NOT banned RETURNING id) INSERT INTO moderation(action,target) SELECT 'Password set',id FROM saved RETURNING target AS id`,username,digest,req.me.id);
     }catch(e){
       if(e.code==='23505')return res.status(409).json({error:'That username is taken. Choose another.'});
       throw e;
@@ -328,6 +328,7 @@ module.exports = (app, pool, wss) => {
     const pruneLogins=()=>query("DELETE FROM member_logins WHERE created<=now()-interval '90 days'");
     await pruneLogins();
     setInterval(()=>pruneLogins().catch(()=>console.error('Login history cleanup failed')),3600000).unref();
+    await query('CREATE INDEX IF NOT EXISTS moderation_target_time ON moderation(target,created DESC)');
     await recovery.init();
     app.locals.chatSession=async(req,ws)=>{
       ws.sessionKey=hash(cookie(req,'social')||'');
