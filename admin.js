@@ -28,11 +28,11 @@ module.exports=({app,pool,query,route,hash,cookie,random,wss,grants})=>{
   });
   router.get('/style.css',(req,res)=>res.sendFile(__dirname+'/admin.css'));
   const layout=(title,body)=>`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Elomeno7</title><link rel="stylesheet" href="/admin/style.css"><body>${body}</body></html>`;
-  const login=(msg='')=>layout('Admin sign in',`<main class="entry"><form method="post" action="/admin/login"><b>Elomeno7 <small>ADMIN</small></b><h1>Sign in</h1><p>Community management</p><label>Admin password<input type="password" autocomplete="current-password" name="password" required></label><button>Sign in →</button><p role="alert">${msg}</p><a href="/">← Return to app</a></form></main>`);
+  const login=(msg='')=>layout('Admin sign in',`<main class="entry"><form method="post" action="/admin/login"><b>Elomeno7 <small>ADMIN</small></b><h1>Sign in</h1><p>Community management</p><label>Admin password<input type="password" autocomplete="current-password" name="password" minlength="12" required></label><button>Sign in →</button><p role="alert">${msg}</p><a href="/">← Return to app</a></form></main>`);
   router.get('/login',(req,res)=>res.send(login()));
   router.use(express.urlencoded({extended:false,limit:'4kb'}));
   router.post('/login',(req,res)=>{
-    if(password.length<20)return res.status(503).send(login('Admin access is not configured.'));
+    if(password.length<12)return res.status(503).send(login('Set ADMIN_PASSWORD in Render to at least 12 characters and redeploy.'));
     if(req.get('Sec-Fetch-Site')==='cross-site')return res.sendStatus(403);
     const ip=req.get('x-forwarded-for')?.split(',').pop().trim()||req.ip;
     let rate=attempts.get(ip);
