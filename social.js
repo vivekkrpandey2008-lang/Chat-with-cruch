@@ -290,7 +290,11 @@ function profileSource(source){
   if(viewer.connected&&igEnabled&&!$('ig-grid').children.length)instagramPosts();
   if(viewer.connected&&!igEnabled)$('ig-state').textContent='Instagram sync is temporarily unavailable.';
 }
-for(const button of $('sources').children)button.onclick=()=>profileSource(button.dataset.source);
+for(const button of $('sources').children)button.onclick=()=>{
+  const path=button.dataset.source==='posts'?'/profile':'/profile/instagram';
+  if(location.pathname!==path)history.pushState(null,'',path);
+  profileSource(button.dataset.source);
+};
 function renderProfile(profile){
   const current=version;
   const picture=el('button',null,'portrait-edit');
@@ -336,7 +340,9 @@ function instagramShare(p){
   return share;
 }
 
-function navigate(dest){
+function navigate(dest,route=true){
+  const path='/'+dest.toLowerCase();
+  if(route&&location.pathname!==path)history.pushState(null,'',path);
   version++;tab=dest;showScreen('network');
   $('dock').dataset.active=dest;
   $('settings-open').hidden=dest!=='Profile';
@@ -386,7 +392,11 @@ async function boot(dest='Home'){
   if(status){
     dest='Profile';history.replaceState(null,'','/');
   }
-  if(viewer)navigate(dest);else edit();
+  if(viewer){
+    if(!status&&dest==='Home')dest=tabFromPath();
+    navigate(dest,false);
+    if(!status&&location.pathname==='/profile/instagram')profileSource('instagram');
+  }else edit();
   if(status&&viewer)profileSource('instagram');
   if(status&&status!=='connected'){
     inform(status==='multiple'?'Select just one Instagram account in Meta and try again.':
@@ -396,6 +406,14 @@ async function boot(dest='Home'){
       'Instagram was not connected. Please try again.');
   }
 }
+function tabFromPath(){
+  return location.pathname.startsWith('/profile')?'Profile':location.pathname==='/chats'?'Chats':'Home';
+}
+window.addEventListener('popstate',()=>{
+  if(!viewer)return;
+  navigate(tabFromPath(),false);
+  if(location.pathname==='/profile/instagram')profileSource('instagram');
+});
 boot().catch(()=>{document.body.classList.remove('loading');const retry=el('button','Unable to load profile · Retry','solid');retry.onclick=()=>location.reload();$('column').append(retry)});
 
 // A drag on the dock tracks the finger. A page swipe advances one tab.
@@ -499,7 +517,18 @@ for(const button of $('modes').children)button.onclick=()=>{
   updateAppearance();
 };
 systemDark.addEventListener('change',updateAppearance);
+async function postAccess(){
+  const button=$('appeal');
+  const {status}=await api('post-access');
+  button.hidden=status==='allowed';
+  button.disabled=status==='pending';
+  button.textContent=status==='pending'?'Posting request pending':status==='declined'?'Declined · Retry after 24 hours':'Request posting access';
+}
+$('appeal').onclick=async()=>{
+  try{await api('post-access',{});await postAccess()}catch(e){$('settings-status').textContent=e.message}
+};
 $('settings-open').onclick=()=>{
+  postAccess().catch(e=>$('settings-status').textContent=e.message);
   updateAppearance();
   $('settings-status').textContent='';
   $('get-code').textContent=viewer.has_login?'Replace private login code':'Get private login code';

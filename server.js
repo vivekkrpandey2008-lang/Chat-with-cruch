@@ -8,7 +8,7 @@ const { Pool } = require('pg');
 const app = express();
 const local = process.argv.includes('--local');
 app.use('/node_modules/@shayxo.dev/liquidglass', express.static(path.join(__dirname,'node_modules/@shayxo.dev/liquidglass')));
-app.get('/', (req,res)=>res.sendFile(path.join(__dirname,'index.html')));
+app.get(['/','/home','/chats','/profile','/profile/instagram'], (req,res)=>res.sendFile(path.join(__dirname,'index.html')));
 for (const page of ['privacy', 'data-deletion']) {
   app.get('/'+page, (req,res) => res.sendFile(path.join(__dirname,page+'.html')));
 }

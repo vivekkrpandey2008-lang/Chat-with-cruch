@@ -34,6 +34,7 @@ module.exports = (app, pool, wss) => {
   const clean = (x,n) => typeof x==='string' ? x.trim().slice(0,n) : '';
   const jpeg = x => typeof x==='string' && x.length<1800000 && /^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/=]+$/.test(x);
   const route = fn => async(req,res,next)=>{try{await fn(req,res,next)}catch(e){console.error('Social API',e.code);res.status(503).json({error:'Service unavailable. Please try again.'})}};
+  require('./admin')({app,pool,query,route,hash,cookie,random,wss,grants});
   async function login(res,id){
     const token=random();
     await query("INSERT INTO social_sessions(token,member) VALUES($1,$2)",hash(token),id);
@@ -43,11 +44,20 @@ module.exports = (app, pool, wss) => {
   app.use('/api',express.json({limit:'2mb'}),route(async(req,res,next)=>{
     res.set('Cache-Control','no-store');
     if(req.method!=='GET' && !req.is('application/json'))return res.sendStatus(415);
-    const [me]=await query(`SELECT m.id,m.name,CASE WHEN m.ig IS NOT NULL THEN m.handle END AS handle,m.avatar,m.bio,m.login_hash IS NOT NULL AS has_login,m.ig IS NOT NULL AS connected
-      FROM members m JOIN social_sessions s ON m.id=s.member WHERE s.token=$1 AND s.created>now()-interval '90 days'`,hash(cookie(req,'social')||''));
+    const [me]=await query(`SELECT m.id,m.name,m.restricted,CASE WHEN m.ig IS NOT NULL THEN m.handle END AS handle,m.avatar,m.bio,m.login_hash IS NOT NULL AS has_login,m.ig IS NOT NULL AS connected
+      FROM members m JOIN social_sessions s ON m.id=s.member WHERE NOT m.banned AND s.token=$1 AND s.created>now()-interval '90 days'`,hash(cookie(req,'social')||''));
     req.me=me;
     if(!me&&!['/me','/login','/logout'].includes(req.path))return res.sendStatus(401);
     next();
+  }));
+  app.get('/api/post-access',route(async(req,res)=>{
+    const [last]=await query('SELECT status FROM appeals WHERE member=$1 ORDER BY id DESC LIMIT 1',req.me.id);
+    res.json({status:req.me.restricted?(last?.status||'paused'):'allowed'});
+  }));
+  app.post('/api/post-access',route(async(req,res)=>{
+    await query(`INSERT INTO appeals(member) SELECT id FROM members WHERE id=$1 AND restricted AND NOT banned
+      AND NOT EXISTS(SELECT 1 FROM appeals WHERE member=$1 AND created>now()-interval '1 day') ON CONFLICT DO NOTHING`,req.me.id);
+    res.json({ok:true});
   }));
   app.post('/api/login-code',route(async(req,res)=>{
     const code=crypto.randomBytes(16).toString('hex').match(/.{4}/g).join('-');
@@ -57,7 +67,7 @@ module.exports = (app, pool, wss) => {
   }));
   app.post('/api/login',route(async(req,res)=>{
     if(req.me)return res.status(409).json({error:'Log out before switching profiles.'});
-    const [account]=await query('SELECT id FROM members WHERE login_hash=$1',hash(clean(req.body.code,60).toLowerCase()));
+    const [account]=await query('SELECT id FROM members WHERE NOT banned AND login_hash=$1',hash(clean(req.body.code,60).toLowerCase()));
     if(!account)return res.status(401).json({error:'Check your private login code.'});
     await login(res,account.id);
     res.json({ok:true});
@@ -148,7 +158,7 @@ module.exports = (app, pool, wss) => {
   app.get('/ig-photo/:ticket',route(async(req,res)=>{
     const id=tickets.get(req.params.ticket);
     if(!id)return res.sendStatus(404);
-    const [row]=await query('SELECT photo FROM photos WHERE id=$1',id);
+    const [row]=await query('SELECT photo FROM photos WHERE id=$1 AND author IN (SELECT id FROM members WHERE NOT banned)',id);
     if(!row)return res.sendStatus(404);
     res.set('Cache-Control','no-store').type('image/jpeg').send(Buffer.from(row.photo.split(',')[1],'base64'));
   }));
@@ -209,13 +219,13 @@ module.exports = (app, pool, wss) => {
     const term=clean(req.query.q,60).replace(/^@/,'').trim();
     if(!term)return res.json([]);
     res.json(await query(`SELECT ${publicFields} FROM members
-      WHERE strpos(lower(name),lower($1))>0 OR (ig IS NOT NULL AND strpos(lower(handle),lower($1))>0)
+      WHERE NOT banned AND (strpos(lower(name),lower($1))>0 OR (ig IS NOT NULL AND strpos(lower(handle),lower($1))>0))
       ORDER BY lower(name)=$2 DESC, name, id LIMIT 20`,term,term.toLowerCase()));
   }));
   app.get('/api/people/:id',route(async(req,res)=>{
     const [person]=await query(`SELECT ${publicFields},
       (SELECT count(*)::int FROM photos WHERE author=members.id) AS posts
-      FROM members WHERE id=$1`,Number(req.params.id)||0);
+      FROM members WHERE NOT banned AND id=$1`,Number(req.params.id)||0);
     if(!person)return res.status(404).json({error:'Profile unavailable.'});
     res.json(person);
   }));
@@ -224,16 +234,17 @@ module.exports = (app, pool, wss) => {
     const rows=await query(`SELECT p.id,p.author,p.caption,p.instagram_id IS NOT NULL AS published,p.created,m.name,CASE WHEN m.ig IS NOT NULL THEN m.handle END AS handle,m.avatar,m.id=$1 AS mine,
       (SELECT count(*)::int FROM hearts WHERE post=p.id) AS likes,
       EXISTS(SELECT 1 FROM hearts WHERE post=p.id AND member=$1) AS liked
-      FROM photos p JOIN members m ON m.id=p.author WHERE p.id<$2 AND ($3=0 OR m.id=$3) ORDER BY p.id DESC LIMIT 12`,
+      FROM photos p JOIN members m ON m.id=p.author WHERE NOT m.banned AND p.id<$2 AND ($3=0 OR m.id=$3) ORDER BY p.id DESC LIMIT 12`,
       req.me.id,Number(req.query.before)||2147483647,author);
     res.json(rows);
   }));
   app.get('/api/posts/:id',route(async(req,res)=>{
-    const [p]=await query('SELECT photo FROM photos WHERE id=$1',req.params.id);
+    const [p]=await query('SELECT photo FROM photos WHERE id=$1 AND author IN (SELECT id FROM members WHERE NOT banned)',req.params.id);
     if(!p)return res.sendStatus(404);
     res.type('image/jpeg').set('X-Content-Type-Options','nosniff').send(Buffer.from(p.photo.split(',')[1],'base64'));
   }));
   app.post('/api/posts',route(async(req,res)=>{
+    if(req.me.restricted)return res.status(403).json({error:'Posting paused. Request access in Profile → Settings.'});
     if(!jpeg(req.body.photo))return res.status(400).json({error:'Please choose a smaller photo.'});
     await query('INSERT INTO photos(author,photo,caption) VALUES($1,$2,$3)',req.me.id,req.body.photo,clean(req.body.caption,500));
     res.json({ok:true});
@@ -260,9 +271,14 @@ module.exports = (app, pool, wss) => {
     await query("CREATE INDEX IF NOT EXISTS room_members_by_profile ON room_members(member)");
     await query("CREATE INDEX IF NOT EXISTS messages_by_participant ON messages(code,sender_slot)");
     await query('ALTER TABLE members ADD COLUMN IF NOT EXISTS login_hash TEXT UNIQUE');
+    await query('ALTER TABLE members ADD COLUMN IF NOT EXISTS banned BOOLEAN NOT NULL DEFAULT false');
+    await query('ALTER TABLE members ADD COLUMN IF NOT EXISTS restricted BOOLEAN NOT NULL DEFAULT false');
+    await query("CREATE TABLE IF NOT EXISTS appeals(id SERIAL PRIMARY KEY,member INT REFERENCES members(id),status TEXT DEFAULT 'pending',created TIMESTAMPTZ DEFAULT now())");
+    await query("CREATE UNIQUE INDEX IF NOT EXISTS pending_appeal ON appeals(member) WHERE status='pending'");
+    await query('CREATE TABLE IF NOT EXISTS moderation(id SERIAL PRIMARY KEY,action TEXT,target INT,created TIMESTAMPTZ DEFAULT now())');
     app.locals.chatSession=async(req,ws)=>{
       ws.sessionKey=hash(cookie(req,'social')||'');
-      const [session]=await query("SELECT member FROM social_sessions WHERE token=$1 AND created>now()-interval '90 days'",ws.sessionKey);
+      const [session]=await query("SELECT member FROM social_sessions WHERE member IN (SELECT id FROM members WHERE NOT banned) AND token=$1 AND created>now()-interval '90 days'",ws.sessionKey);
       return session?.member;
     };
     app.locals.trackRoom=async(req,code,slot)=>{
