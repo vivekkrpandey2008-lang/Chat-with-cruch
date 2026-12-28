@@ -66,7 +66,7 @@
   }
 
   const ro = new ResizeObserver((es) => es.forEach((e) => requestAnimationFrame(() => apply(e.target))));
-  for(const id of ['dock','tab-lens'])ro.observe(document.getElementById(id));
+  for(const id of ['dock'])ro.observe(document.getElementById(id));
   if(touch)return;
   const seen = new WeakSet();
   function scan() { document.querySelectorAll(SEL).forEach((el) => { if (!seen.has(el)) { seen.add(el); ro.observe(el); } }); }
