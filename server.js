@@ -12,7 +12,7 @@ app.get(['/','/home','/chats','/profile','/profile/instagram'], (req,res)=>res.s
 for (const page of ['privacy', 'data-deletion', 'forgot']) {
   app.get('/'+page, (req,res) => res.sendFile(path.join(__dirname,page+'.html')));
 }
-for(const file of ['forgot.js','policy.css','index.html','silk.webp','app.js','bg.js','glass.js','style.css','social.js','social.css']){
+for(const file of ['Glasmio-LICENSE.txt','forgot.js','policy.css','index.html','silk.webp','app.js','bg.js','glass.js','style.css','social.js','social.css']){
   app.get('/'+file,(req,res)=>res.sendFile(path.join(__dirname,file)));
 }
 

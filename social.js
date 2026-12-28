@@ -516,8 +516,15 @@ boot().catch(()=>{document.body.classList.remove('loading');const retry=el('butt
     const tension=Math.abs(Math.sin(position*Math.PI));
     const overshoot=Math.tanh(raw-position)*.1;
     if(!reduced.matches){
-      lens.style.transform='translateX('+((position+overshoot)*100)+'%) scale('+
-        (1+0.20*tension+Math.abs(overshoot))+','+(1-.085*tension)+')';
+      // Glasmio NavigationIndicatorGeometry.kt, adapted for CSS transforms.
+      const dt=Math.max(8,e.timeStamp-(drag.lastTime||drag.time));
+      const speed=(position-(drag.lastPos??drag.index))*16/dt;
+      drag.lastTime=e.timeStamp;drag.lastPos=position;
+      const velocity=Math.min(.24,Math.abs(speed));
+      const lift=1+16*(.45+.55*tension)/Math.max(1,drag.step);
+      const sx=lift/(1-.75*velocity),sy=1.10*(1-.25*velocity);
+      lens.style.setProperty('--shine',Math.round(18+32*position+Math.max(-12,Math.min(12,speed*70)))+'%');
+      lens.style.transform='translateX('+((position+overshoot)*100)+'%) scale('+sx+','+sy+')';
     }
   });
   function finish(e){
@@ -528,6 +535,7 @@ boot().catch(()=>{document.body.classList.remove('loading');const retry=el('butt
     blockClick=true;
     root.classList.remove('gliding');
     lens.style.removeProperty('transform');
+    lens.style.removeProperty('--shine');
     if(e.type!=='pointerup')return;
     const dx=e.clientX-d.x;
     const fast=Math.abs(dx)>28 && Math.abs(dx)/(e.timeStamp-d.time)>.55;

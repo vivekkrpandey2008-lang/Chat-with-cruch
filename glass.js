@@ -2,12 +2,15 @@
 // Chromium only; other browsers keep the CSS blur + rim-light fallback.
 (function () {
   const ok = !!(window.chrome || /Chrom(e|ium)|Edg/.test(navigator.userAgent)) && CSS.supports('backdrop-filter', 'blur(1px)');
-  if (!ok || matchMedia('(pointer: coarse)').matches) return;
+  if (!ok) return;
+  const touch=matchMedia('(pointer: coarse)').matches;
   const NS = 'http://www.w3.org/2000/svg';
   const defs = document.getElementById('glass-defs');
   const SEL = '.chat-topbar,.chat-input-row,.seal-card,.theme-menu,.theme-btn,.icon-btn,.lock-pill,.btn-primary,.reply-preview';
   const cache = new Map();
 
+  // Adapted for Canvas/SVG from NEORUAA/Glasmio 0.1.7, Apache 2.0.
+  // NativeGlassRefraction.kt + NavigationIndicatorGeometry.kt. See /Glasmio-LICENSE.txt.
   function makeMap(w, h, r, b) {
     const key = [w, h, r, b].join('x');
     if (cache.has(key)) return cache.get(key);
@@ -21,7 +24,7 @@
       const dist = -sd, o = (j * w + i) * 4;
       let dx = 0, dy = 0;
       if (dist < b) {
-        const t = Math.max(dist, 0) / b, mag = Math.pow(1 - t, 2.4);
+        const t = Math.max(dist, 0) / b, mag = 1 - Math.sqrt(t*(2-t));
         let nx, ny;
         if (qx > 0 && qy > 0) { const l = Math.hypot(qx, qy) || 1; nx = Math.sign(px) * qx / l; ny = Math.sign(py) * qy / l; }
         else if (qx > qy) { nx = Math.sign(px); ny = 0; } else { nx = 0; ny = Math.sign(py); }
@@ -37,10 +40,11 @@
   function apply(el) {
     const cs = getComputedStyle(el), w = Math.round(el.offsetWidth), h = Math.round(el.offsetHeight);
     if (!w || !h) return;
-    const r = Math.min(parseFloat(cs.borderTopLeftRadius) || 20, w / 2, h / 2);
-    const b = Math.max(8, Math.min(r * 0.9, Math.min(w, h) / 2 - 1, 28));
+    const optical=el.id==='tab-lens'||el.id==='dock';
+    const r = optical?Math.min(w,h)/2:Math.min(parseFloat(cs.borderTopLeftRadius) || 20, w / 2, h / 2);
+    const b = optical?10:Math.max(8, Math.min(r * 0.9, Math.min(w, h) / 2 - 1, 28));
     const id = el.dataset.gid || (el.dataset.gid = 'lg' + (++n));
-    const s = Math.round(b * 1.5), u = makeMap(w, h, r, b);
+    const s = optical?28:Math.round(b * 1.5), u = makeMap(w, h, r, b);
     let f = document.getElementById(id);
     if (!f) { f = document.createElementNS(NS, 'filter'); f.id = id; defs.appendChild(f); }
     f.setAttribute('color-interpolation-filters', 'sRGB');
@@ -52,10 +56,18 @@
       ch('g', 1.0, '0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0') +
       ch('b', 0.92, '0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0') +
       '<feBlend in="r" in2="g" mode="screen" result="rg"/><feBlend in="rg" in2="b" mode="screen"/>';
+    if(optical){
+      // One pass on touch devices, no RGB tripling or per-frame map generation.
+      if(touch)f.innerHTML='<feImage href="'+u+'" width="'+w+'" height="'+h+'" result="m"/><feDisplacementMap in="SourceGraphic" in2="m" scale="28" xChannelSelector="R" yChannelSelector="G"/>';
+      el.style.setProperty('--optics','url(#'+id+')');
+      return;
+    }
     el.style.setProperty('--g-filter', `url(#${id})`);
   }
 
   const ro = new ResizeObserver((es) => es.forEach((e) => requestAnimationFrame(() => apply(e.target))));
+  for(const id of ['dock','tab-lens'])ro.observe(document.getElementById(id));
+  if(touch)return;
   const seen = new WeakSet();
   function scan() { document.querySelectorAll(SEL).forEach((el) => { if (!seen.has(el)) { seen.add(el); ro.observe(el); } }); }
   scan();
