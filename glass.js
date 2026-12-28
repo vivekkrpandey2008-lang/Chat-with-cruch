@@ -2,7 +2,7 @@
 // Chromium only; other browsers keep the CSS blur + rim-light fallback.
 (function () {
   const ok = !!(window.chrome || /Chrom(e|ium)|Edg/.test(navigator.userAgent)) && CSS.supports('backdrop-filter', 'blur(1px)');
-  if (!ok) return;
+  if (!ok || matchMedia('(pointer: coarse)').matches) return;
   const NS = 'http://www.w3.org/2000/svg';
   const defs = document.getElementById('glass-defs');
   const SEL = '.chat-topbar,.chat-input-row,.seal-card,.theme-menu,.theme-btn,.icon-btn,.lock-pill,.btn-primary,.reply-preview';

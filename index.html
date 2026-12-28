@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Elomeno7 — private two-person chat</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="social.css"></head>
 <body class="loading">
@@ -207,7 +207,7 @@
   <button type="button" id="image-viewer-delete" class="viewer-delete" hidden><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2m-11 0 1 15h12l1-15M10 10v7m4-7v7"/></svg> Delete image</button>
 </div>
 
-<script type="module" src="node_modules/@shayxo.dev/liquidglass/index.mjs"></script>
+<script>if(!matchMedia('(pointer: coarse)').matches)import('/node_modules/@shayxo.dev/liquidglass/index.mjs')</script>
 <script src="glass.js"></script>
 <script src="bg.js"></script>
 <script src="app.js"></script><script src="social.js"></script>

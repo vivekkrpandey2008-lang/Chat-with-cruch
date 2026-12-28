@@ -46,7 +46,9 @@ module.exports = (app, pool, wss) => {
   app.use('/api',express.json({limit:'2mb'}),route(async(req,res,next)=>{
     res.set('Cache-Control','no-store');
     if(req.method!=='GET' && !req.is('application/json'))return res.sendStatus(415);
-    const [me]=await query(`SELECT m.id,m.username,m.name,m.restricted,CASE WHEN m.ig IS NOT NULL THEN m.handle END AS handle,m.avatar,m.bio,m.login_hash IS NOT NULL AS has_login,m.ig IS NOT NULL AS connected
+    const lightweight=req.method==='GET' && req.path.startsWith('/posts');
+    const [me]=await query(lightweight?`SELECT m.id FROM members m JOIN social_sessions s ON m.id=s.member
+      WHERE NOT m.banned AND s.token=$1 AND s.created>now()-interval '90 days'`:`SELECT m.id,m.username,m.name,m.restricted,CASE WHEN m.ig IS NOT NULL THEN m.handle END AS handle,m.avatar,m.bio,m.login_hash IS NOT NULL AS has_login,m.ig IS NOT NULL AS connected
       FROM members m JOIN social_sessions s ON m.id=s.member WHERE NOT m.banned AND s.token=$1 AND s.created>now()-interval '90 days'`,hash(cookie(req,'social')||''));
     req.me=me;
     if(!me&&!['/me','/login','/logout','/recovery','/recovery/reset'].includes(req.path))return res.sendStatus(401);
@@ -275,17 +277,34 @@ module.exports = (app, pool, wss) => {
       EXISTS(SELECT 1 FROM hearts WHERE post=p.id AND member=$1) AS liked
       FROM photos p JOIN members m ON m.id=p.author WHERE NOT m.banned AND p.id<$2 AND ($3=0 OR m.id=$3) ORDER BY p.id DESC LIMIT 12`,
       req.me.id,Number(req.query.before)||2147483647,author);
+    if(req.query.compact==='1'){
+      const seen=new Set();
+      for(const row of rows){
+        if(seen.has(row.author))delete row.avatar;
+        seen.add(row.author);
+      }
+    }
     res.json(rows);
   }));
   app.get('/api/posts/:id',route(async(req,res)=>{
-    const [p]=await query('SELECT photo FROM photos WHERE id=$1 AND author IN (SELECT id FROM members WHERE NOT banned)',req.params.id);
+    // Check access and existence even when the browser already has the bytes.
+    const preview=req.query.size==='grid';
+    const tag='"photo-'+req.me.id+'-'+Number(req.params.id)+(preview?'-grid':'')+'"';
+    const cached=req.get('If-None-Match')===tag;
+    const [p]=await query(`SELECT CASE WHEN $2 THEN NULL WHEN $3 THEN COALESCE(preview,photo) ELSE photo END AS photo
+      FROM photos WHERE id=$1 AND author IN (SELECT id FROM members WHERE NOT banned)`,req.params.id,cached,preview);
+    if(p){
+      res.set({'Cache-Control':'private, no-cache',ETag:tag,Vary:'Cookie'});
+      if(cached)return res.status(304).end();
+    }
     if(!p)return res.sendStatus(404);
     res.type('image/jpeg').set('X-Content-Type-Options','nosniff').send(Buffer.from(p.photo.split(',')[1],'base64'));
   }));
   app.post('/api/posts',route(async(req,res)=>{
     if(req.me.restricted)return res.status(403).json({error:'Posting paused. Request access in Profile → Settings.'});
     if(!jpeg(req.body.photo))return res.status(400).json({error:'Please choose a smaller photo.'});
-    await query('INSERT INTO photos(author,photo,caption) VALUES($1,$2,$3)',req.me.id,req.body.photo,clean(req.body.caption,500));
+    const preview=jpeg(req.body.preview)&&req.body.preview.length<140000?req.body.preview:null;
+    await query('INSERT INTO photos(author,photo,caption,preview) VALUES($1,$2,$3,$4)',req.me.id,req.body.photo,clean(req.body.caption,500),preview);
     res.json({ok:true});
   }));
   app.delete('/api/posts/:id',route(async(req,res)=>{
@@ -329,6 +348,8 @@ module.exports = (app, pool, wss) => {
     await pruneLogins();
     setInterval(()=>pruneLogins().catch(()=>console.error('Login history cleanup failed')),3600000).unref();
     await query('CREATE INDEX IF NOT EXISTS moderation_target_time ON moderation(target,created DESC)');
+    await query('ALTER TABLE photos ADD COLUMN IF NOT EXISTS preview TEXT');
+    await query('CREATE INDEX IF NOT EXISTS photos_author_recent ON photos(author,id DESC)');
     await recovery.init();
     app.locals.chatSession=async(req,ws)=>{
       ws.sessionKey=hash(cookie(req,'social')||'');

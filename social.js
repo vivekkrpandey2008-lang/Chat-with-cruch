@@ -31,7 +31,7 @@ function instagramLink(person){
   link.target='_blank';link.rel='noopener noreferrer';
   return link;
 }
-async function compress(file,size){
+async function compress(file,size,grid=false){
   if(!file||!file.type.startsWith('image/')||file.size>25000000)throw Error('Choose an image under 25 MB.');
   const bitmap=await createImageBitmap(file);
   const canvas=el('canvas'),scale=Math.min(1,size/Math.max(bitmap.width,bitmap.height));
@@ -39,7 +39,13 @@ async function compress(file,size){
   canvas.height=Math.max(1,Math.round(bitmap.height*scale));
   canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
   bitmap.close();
-  return canvas.toDataURL('image/jpeg',.83);
+  const full=canvas.toDataURL('image/jpeg',.83);
+  if(!grid)return full;
+  const small=el('canvas'),factor=Math.min(1,360/Math.max(canvas.width,canvas.height));
+  small.width=Math.max(1,Math.round(canvas.width*factor));
+  small.height=Math.max(1,Math.round(canvas.height*factor));
+  small.getContext('2d').drawImage(canvas,0,0,small.width,small.height);
+  return {full,preview:small.toDataURL('image/jpeg',.74)};
 }
 function enableFields(ids,on){
   for(const id of ids){
@@ -140,7 +146,8 @@ function empty(title,subtitle,action){
   button.onclick=()=>$('add').click();
   box.append(icon,el('h2',title),el('p',subtitle),button);$('items').append(box);
 }
-function postCard(p){
+const postDate=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'});
+function postCard(p,first=false){
   const card=el('article'),head=el('button',null,'byline'),who=el('div');
   who.append(el('strong',p.name));
   if(p.handle)who.append(el('small','@'+p.handle));
@@ -148,8 +155,13 @@ function postCard(p){
     if($('post-view').open)$('post-view').close();
     if(!$('people').open)showMember(p.author);
   };
-  head.append(face(p),who,el('small',new Date(p.created).toLocaleDateString(undefined,{month:'short',day:'numeric'})));
-  const image=el('img',null,'post-photo');image.alt=p.caption||'Photo by '+p.name;image.loading='lazy';image.src='/api/posts/'+p.id;
+  head.append(face(p),who,el('small',postDate.format(new Date(p.created))));
+  const image=el('img',null,'post-photo');image.alt=p.caption||'Photo by '+p.name;image.decoding='async';
+  image.loading=first?'eager':'lazy';
+  if(first)image.fetchPriority='high';
+  image.classList.add('waiting');
+  image.onload=image.onerror=()=>image.classList.remove('waiting');
+  image.src='/api/posts/'+p.id;
   const actions=el('div',null,'reactions'),heart=el('button');
   function render(){
     heart.innerHTML='<svg class="line" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21 4 13C-2 6 6 0 12 6 18 0 26 6 20 13Z"/></svg>';
@@ -162,7 +174,7 @@ function postCard(p){
     heart.disabled=true;
     try{
       const result=await api('posts/'+p.id+'/like',{like:!p.liked});
-      p.liked=!p.liked;p.likes=result.likes;render();
+      recentPages.clear();p.liked=!p.liked;p.likes=result.likes;render();
     }catch(e){inform(e.message)}finally{heart.disabled=false}
   };
   actions.append(heart);
@@ -171,7 +183,7 @@ function postCard(p){
     const del=el('button','Delete');
     del.onclick=async()=>{
       if(!confirm('Delete this photo for everyone?'))return;
-      try{await api('posts/'+p.id,{},'DELETE');$('post-view').close();navigate(tab)}catch(e){inform(e.message)}
+      try{await api('posts/'+p.id,{},'DELETE');recentPages.clear();$('post-view').close();navigate(tab)}catch(e){inform(e.message)}
     };
     actions.append(del);
   }
@@ -179,19 +191,51 @@ function postCard(p){
   if(p.caption)card.append(el('p',p.caption));
   return card;
 }
+// Keep only the first page per tab in memory. Never share it across profiles.
+const recentPages=new Map();
+function pageData(section,before){
+  const key=viewer.id+':'+section;
+  const hit=recentPages.get(key);
+  if(!before&&hit&&performance.now()<hit.until)return hit.promise;
+  const path='posts?compact=1&mine='+(section==='Profile'?1:0)+'&before='+before;
+  const promise=api(path).then(rows=>{
+    const avatars=new Map();
+    for(const row of rows){
+      if('avatar' in row)avatars.set(row.author,row.avatar);
+      else row.avatar=avatars.get(row.author);
+    }
+    return rows;
+  });
+  if(!before){
+    recentPages.set(key,{promise,until:performance.now()+15000});
+    promise.catch(()=>{if(recentPages.get(key)?.promise===promise)recentPages.delete(key)});
+  }
+  return promise;
+}
 async function loadPosts(before=''){
-  const current=version;
+  const current=version,items=$('items');
   $('more').hidden=true;
+  const hint=el('div',null,'loading-posts');
+  hint.setAttribute('aria-label','Loading photos');
+  hint.setAttribute('role','status');
+  if(!before)items.append(hint);
   try{
-    const rows=await api('posts?mine='+(tab==='Profile'?1:0)+'&before='+before);
+    const rows=await pageData(tab,before);
     if(current!==version)return;
+    hint.remove();
     if(!rows.length&&!before)empty(tab==='Profile'?'Your photos':'No posts yet','Share a photo with everyone here.','Post a photo');
-    for(const p of rows)$('items').append(tab==='Profile'?tile(p):postCard(p));
+    const fragment=document.createDocumentFragment();
+    rows.forEach((p,i)=>fragment.append(tab==='Profile'?tile(p):postCard(p,!before&&!i)));
+    items.append(fragment);
     if(rows.length===12){
       $('more').onclick=()=>loadPosts(rows.at(-1).id);
       $('more').hidden=false;
     }
-  }catch(e){inform(e.message)}
+  }catch(e){
+    if(current!==version)return;
+    hint.remove();inform(e.message);
+    $('more').hidden=false;$('more').onclick=()=>loadPosts(before);
+  }
 }
 async function instagramPosts(after='', skips=0){
   const current=version;
@@ -250,7 +294,7 @@ async function instagramPosts(after='', skips=0){
 }
 function tile(p){
   const button=el('button',null,'tile'),image=el('img');
-  image.src='/api/posts/'+p.id;image.loading='lazy';image.alt=p.caption||'View post';
+  image.loading='lazy';image.decoding='async';image.src='/api/posts/'+p.id+'?size=grid';image.alt=p.caption||'View post';
   button.append(image);
   button.onclick=()=>{
     $('detail').replaceChildren(postCard(p));
@@ -344,7 +388,7 @@ function instagramShare(p){
       if(result.reconnect){
         const link=el('a','Reconnect Instagram');link.href='/api/instagram';share.replaceWith(link);return;
       }
-      p.published=true;share.textContent='Shared on Instagram';
+      recentPages.clear();p.published=true;share.textContent='Shared on Instagram';
       $('ig-grid').replaceChildren();
     }catch(e){share.disabled=false;share.textContent='Share to Instagram';alert(e.message)}
   };
@@ -354,7 +398,8 @@ function instagramShare(p){
 function navigate(dest,route=true){
   const path='/'+dest.toLowerCase();
   if(route&&location.pathname!==path)history.pushState(null,'',path);
-  version++;tab=dest;showScreen('network');
+  if(dest===tab)recentPages.delete(viewer.id+':'+dest);
+  version++;tab=dest;if(!$('network').classList.contains('active'))showScreen('network');
   $('dock').dataset.active=dest;
   $('settings-open').hidden=dest!=='Profile';
   $('dock').hidden=false;$('account').hidden=true;$('timeline').hidden=false;
@@ -382,19 +427,20 @@ $('dismiss').onclick=()=>$('composer').close();
 $('picture').onchange=async e=>{
   $('post').disabled=true;
   try{
-    photo=await compress(e.target.files[0],1280);
-    $('preview-photo').src=photo;$('preview-photo').hidden=false;
+    photo=await compress(e.target.files[0],1280,true);
+    $('preview-photo').src=photo.full;$('preview-photo').hidden=false;
     $('post-error').textContent='';$('post').disabled=false;
   }catch{$('post-error').textContent='Choose a supported image under 25 MB.'}
 };
 $('publish').onsubmit=async e=>{
   e.preventDefault();$('post').disabled=true;
   try{
-    await api('posts',{photo,caption:$('caption').value});
-    $('composer').close();navigate(tab);if(tab==='Profile')profileSource('posts');
+    await api('posts',{photo:photo.full,preview:photo.preview,caption:$('caption').value});
+    recentPages.clear();$('composer').close();navigate(tab);if(tab==='Profile')profileSource('posts');
   }catch(err){$('post-error').textContent=err.message;$('post').disabled=false}
 };
 async function boot(dest='Home'){
+  recentPages.clear();
   const data=await api('me');viewer=data.me;igEnabled=data.instagram;
   document.body.classList.toggle('inside',!!viewer);
   updateAppearance();
@@ -449,7 +495,7 @@ boot().catch(()=>{document.body.classList.remove('loading');const retry=el('butt
     if(!onDock && (!$('account').hidden || e.target.closest('input,textarea,label')))return;
 
     drag={id:e.pointerId,x:e.clientX,y:e.clientY,time:e.timeStamp,onDock,
-      index:tabs.indexOf(tab),step:lens.offsetWidth};
+      span:Math.min(290,root.clientWidth*.56),left:dock.getBoundingClientRect().left,index:tabs.indexOf(tab),step:lens.offsetWidth};
   });
   root.addEventListener('pointermove',e=>{
     if(!drag||e.pointerId!==drag.id)return;
@@ -461,9 +507,9 @@ boot().catch(()=>{document.body.classList.remove('loading');const retry=el('butt
       root.setPointerCapture(e.pointerId);
       root.classList.add('gliding');
     }
-    const span=Math.min(290,root.clientWidth*.56);
+    const span=drag.span;
     const raw=drag.onDock
-      ? (e.clientX-dock.getBoundingClientRect().left-6)/drag.step-.5
+      ? (e.clientX-drag.left-6)/drag.step-.5
       : drag.index-Math.max(-1,Math.min(1,dx/span));
     const position=clamp(raw);
     drag.target=position;

@@ -9,30 +9,36 @@
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let shape = null, frame;
   function paint() {
-    if (!shape || !silk.naturalWidth) return;
+    if (!shape || !silk.naturalWidth || document.body.classList.contains('inside')) return;
     const w = canvas.width, h = canvas.height;
     const scale = Math.max(w / silk.width, h / silk.height);
     const [bend, arc, lift, tilt, zoom] = shape;
     const width = w / scale / zoom;
     const height = h / scale / zoom;
     // Sample the same silk surface along a continuously curved centre line.
-    for (let x = 0; x < w; x++) {
+    for (let x = 0; x < w; x+=2) {
       const u = x / w;
       const offset = bend * Math.sin(6.28*u) + arc * Math.cos(6.28*u)
         + lift + tilt * (u-.5);
       const sx = (silk.width-width)/2 + u*width;
       const sy = (silk.height-height)/2 + offset*height;
-      ctx.drawImage(silk,sx,sy,width/w,height,x,0,1,h);
+      ctx.drawImage(silk,sx,sy,2*width/w,height,x,0,2,h);
     }
   }
   function resize() {
-    const ratio = Math.min(devicePixelRatio, 1800 / Math.max(innerWidth,innerHeight));
+    if(document.body.classList.contains("inside"))return;
+    const ratio = Math.min(devicePixelRatio, 1152 / Math.max(innerWidth,innerHeight));
     canvas.width = Math.round(innerWidth*ratio);
     canvas.height = Math.round(innerHeight*ratio);
     paint();
   }
   silk.onload = resize;
-  silk.src = 'silk.webp';
+  const ready=new MutationObserver(()=>{
+    if(document.body.classList.contains('loading'))return;
+    if(!document.body.classList.contains('inside'))silk.src='silk.webp';
+    ready.disconnect();
+  });
+  ready.observe(document.body,{attributes:true,attributeFilter:['class']});
   window.addEventListener('resize', resize);
   function morph(i) {
     cancelAnimationFrame(frame);
@@ -42,7 +48,7 @@
     const from = shape;
     const start = performance.now();
     function tick(now) {
-      const t = !from || reduced.matches ? 1 : Math.min(1, Math.max(0,(now-start)/1150));
+      const t = !from || document.body.classList.contains("inside") || reduced.matches ? 1 : Math.min(1, Math.max(0,(now-start)/1150));
       const progress = t*t*(3-2*t);
       shape = t === 1 ? target : from.map((v,k)=>v+(target[k]-v)*progress);
       paint();

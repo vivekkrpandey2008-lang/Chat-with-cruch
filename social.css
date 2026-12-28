@@ -301,3 +301,11 @@ body :is(.brand-mark,.theme-btn,#dock button,#add,#dismiss,.reactions button,.ca
 #setup-login button,#settings #logout{margin-top:10px}
 #signin .solid{width:100%}
 #switch-login{font-size:14px;opacity:.8}
+#items .post-photo.waiting,.loading-posts{aspect-ratio:1;background:var(--wash);border-radius:14px;width:100%}
+.loading-posts{margin-top:14px}
+#items article{content-visibility:auto;contain-intrinsic-size:auto 540px}
+@media(pointer:coarse){
+  body.inside #network #dock{backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+  .inside #network #items :is(.face,.reactions button:first-child){backdrop-filter:none;-webkit-backdrop-filter:none}
+  #dock #tab-lens{will-change:transform;transition-duration:.26s}
+}
