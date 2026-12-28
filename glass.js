@@ -11,8 +11,8 @@
 
   // Adapted for Canvas/SVG from NEORUAA/Glasmio 0.1.7, Apache 2.0.
   // NativeGlassRefraction.kt + NavigationIndicatorGeometry.kt. See /Glasmio-LICENSE.txt.
-  function makeMap(w, h, r, b) {
-    const key = [w, h, r, b].join('x');
+  function makeMap(w, h, r, b, magnify) {
+    const key = [w, h, r, b, magnify].join('x');
     if (cache.has(key)) return cache.get(key);
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     const x = c.getContext('2d'), img = x.createImageData(w, h), d = img.data;
@@ -30,6 +30,13 @@
         else if (qx > qy) { nx = Math.sign(px); ny = 0; } else { nx = 0; ny = Math.sign(py); }
         dx = -nx * mag; dy = -ny * mag; // sample from further inside the glass
       }
+      if(magnify){
+        // Sample the actual tab glyphs once. Keep the optical centre clear
+        // and taper displacement to zero at the edge to avoid duplicate text.
+        const u=Math.max(0,Math.min(1,dist/9));
+        const edge=Math.sin(Math.PI*u)*.42;
+        dx*=edge;dy*=edge;
+      }
       d[o] = 128 + dx * 127; d[o + 1] = 128 + dy * 127; d[o + 2] = 128; d[o + 3] = 255;
     }
     x.putImageData(img, 0, 0);
@@ -40,11 +47,12 @@
   function apply(el) {
     const cs = getComputedStyle(el), w = Math.round(el.offsetWidth), h = Math.round(el.offsetHeight);
     if (!w || !h) return;
+    const magnify=el.id==='tab-lens';
     const optical=el.id==='tab-lens'||el.id==='dock';
     const r = optical?Math.min(w,h)/2:Math.min(parseFloat(cs.borderTopLeftRadius) || 20, w / 2, h / 2);
     const b = optical?10:Math.max(8, Math.min(r * 0.9, Math.min(w, h) / 2 - 1, 28));
     const id = el.dataset.gid || (el.dataset.gid = 'lg' + (++n));
-    const s = optical?28:Math.round(b * 1.5), u = makeMap(w, h, r, b);
+    const s = optical?28:Math.round(b * 1.5), u = makeMap(w, h, r, b, magnify);
     let f = document.getElementById(id);
     if (!f) { f = document.createElementNS(NS, 'filter'); f.id = id; defs.appendChild(f); }
     f.setAttribute('color-interpolation-filters', 'sRGB');
@@ -58,7 +66,7 @@
       '<feBlend in="r" in2="g" mode="screen" result="rg"/><feBlend in="rg" in2="b" mode="screen"/>';
     if(optical){
       // One pass on touch devices, no RGB tripling or per-frame map generation.
-      if(touch)f.innerHTML='<feImage href="'+u+'" width="'+w+'" height="'+h+'" result="m"/><feDisplacementMap in="SourceGraphic" in2="m" scale="28" xChannelSelector="R" yChannelSelector="G"/>';
+      if(touch||magnify)f.innerHTML='<feImage href="'+u+'" width="'+w+'" height="'+h+'" result="m"/><feDisplacementMap in="SourceGraphic" in2="m" scale="28" xChannelSelector="R" yChannelSelector="G"/>';
       el.style.setProperty('--optics','url(#'+id+')');
       return;
     }
@@ -66,7 +74,7 @@
   }
 
   const ro = new ResizeObserver((es) => es.forEach((e) => requestAnimationFrame(() => apply(e.target))));
-  for(const id of ['dock'])ro.observe(document.getElementById(id));
+  for(const id of ['dock','tab-lens'])ro.observe(document.getElementById(id));
   if(touch)return;
   const seen = new WeakSet();
   function scan() { document.querySelectorAll(SEL).forEach((el) => { if (!seen.has(el)) { seen.add(el); ro.observe(el); } }); }
