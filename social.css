@@ -185,7 +185,7 @@ body :is(.brand-mark,.theme-btn,#dock button,#add,#dismiss,.reactions button,.ca
 #network #dock button{cursor:grab}
 #network.gliding #dock #tab-lens{
   transition:none;will-change:transform;
-  box-shadow:var(--rim),inset 0 3px 7px #fff6,0 4px 12px #0002
+  box-shadow:none
 }
 #network.gliding,#network.gliding #dock button{cursor:grabbing}
 
@@ -310,50 +310,41 @@ body :is(.brand-mark,.theme-btn,#dock button,#add,#dismiss,.reactions button,.ca
   #dock #tab-lens{will-change:transform;transition-duration:.26s}
 }
 
-/* The platter and movable lens sample the page independently. */
+/* A neutral refractive surface without painted highlights. */
+body.inside,body.inside[data-mode=dark]{
+  --rim:0 1px 4px #00000012;
+  --lens:var(--wash)
+}
 body.inside #network #dock{
-  --pool:#eaf0f68c;--edge-glow:#fff;--shade:#26354838;--depth:#15254120;
-  --core:#deebf48c;--spark:#fffe;
-  background:none;box-shadow:0 8px 24px var(--depth),0 1px 4px var(--depth);
+  --pool:#f2f3f5be;--core:#65748924;--depth:#14223718;
+  background:none;box-shadow:0 5px 20px var(--depth);
   backdrop-filter:none;-webkit-backdrop-filter:none
 }
 body.inside[data-mode=dark] #network #dock{
-  --pool:#12161ed1;--edge-glow:#ffffff91;--shade:#000a;--depth:#0005;
-  --core:#64758575;--spark:#ffffffa0
-}
-body.inside #network #dock::before,#dock #tab-lens::before,#dock #tab-lens::after{
-  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none
+  --pool:#16171bd6;--core:#8791a433;--depth:#0004
 }
 body.inside #network #dock::before{
-  background:linear-gradient(148deg,#fff3,transparent 32%,#fff1 86%),var(--pool);
-  backdrop-filter:var(--optics,blur(0)) saturate(155%) blur(7px);
-  box-shadow:inset 1px 1.4px 1px var(--edge-glow),inset -1px -1px 1px #fff6,inset 0 -3px 5px var(--depth),0 0 0 .6px var(--shade)
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:var(--pool);
+  backdrop-filter:var(--optics,blur(0)) saturate(125%) blur(9px)
 }
-#network #dock #tab-lens{
-  --shine:24%;background:radial-gradient(ellipse at 50% 130%,#ffffff50,transparent 57%),var(--core);
-  backdrop-filter:var(--optics,blur(0)) saturate(165%) blur(1.3px);
-  box-shadow:0 4px 8px var(--shade),0 1px 2px var(--depth),inset 0 -4px 5px var(--depth),inset 0 2px 4px #fffa,inset 0 0 0 1px #ffffff73;
-}
-#network #dock[data-active=Chats] #tab-lens{--shine:52%}
-#network #dock[data-active=Profile] #tab-lens{--shine:76%}
-#dock #tab-lens::before{
-  background:radial-gradient(ellipse 55% 36% at var(--shine) 0%,var(--spark),transparent),
-    radial-gradient(ellipse 44% 22% at calc(100% - var(--shine)) 100%,var(--spark),transparent);
-}
-#dock #tab-lens::after{
-  padding:1.6px;background:linear-gradient(145deg,#fff 9%,transparent 33%,var(--depth) 56%,#fffd 86%);
-  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
-  -webkit-mask-composite:xor;mask-composite:exclude
+#network #dock #tab-lens,#network.gliding #dock #tab-lens{
+  background:var(--core);
+  backdrop-filter:var(--optics,blur(0)) saturate(135%) blur(1.3px);
+  box-shadow:none
 }
 body.inside.tinted #network #dock #tab-lens{background-color:color-mix(in srgb,var(--tint) 24%,var(--core))}
 .inside #dock button[aria-current=true] svg{stroke-width:2.1;transform:scale(1.09)}
 .inside #dock button{font-weight:550;opacity:.86}
-.inside #network :is(#find,#add,#settings-open,.remove-room),.inside #screen-chat .call-btn{
-  background:radial-gradient(ellipse 48% 20% at 33% 6%,#fffa,transparent),var(--lens);
-  box-shadow:var(--rim),inset 0 -3px 4px #28384929,inset -2px -1px 2px #fff6
-}
 @media(prefers-reduced-motion:no-preference){
   #dock #tab-lens{transition:transform .36s cubic-bezier(.21,1.35,.36,1)}
   #dock button svg{transition:transform .24s ease-out}
-  #network.gliding #dock #tab-lens{transition:none;box-shadow:0 7px 16px var(--shade),inset 0 2px 4px #fffc,inset 0 -3px 6px #fff4}
+  #network.gliding #dock #tab-lens{transition:none}
+}
+/* Keep the highlight on the outer navigation bar only. */
+body.inside #network #dock::before{
+  box-shadow:inset 0 1.3px 1px #ffffffeb,inset 1px 0 1px #ffffff70,inset 0 -1px 1px #15233b26,0 0 0 .6px #27374824
+}
+body.inside[data-mode=dark] #network #dock::before{
+  box-shadow:inset 0 1.3px 1px #ffffff87,inset 1px 0 1px #ffffff30,inset 0 -1px 1px #ffffff22,0 0 0 .6px #0005
 }
