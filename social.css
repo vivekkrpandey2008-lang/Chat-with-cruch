@@ -351,3 +351,15 @@ body.inside[data-mode=dark] #dock #tab-lens{--rim:inset 0 1px 1px #fffa,inset 1p
   #network.gliding #dock button svg{transition:transform 55ms linear;will-change:transform}
   #network #dock button:active{transform:none;filter:none}
 }
+/* Keep the lens behind the foreground glyphs, with a single soft contour. */
+#dock #tab-lens::part(rim){opacity:.36}
+#dock #tab-lens::part(highlight){display:none}
+#dock #tab-lens::part(material){opacity:.62}
+body.inside #network #dock #tab-lens{
+  background:var(--core);
+  box-shadow:inset 0 0 0 1px #697d923d,0 1px 3px var(--depth)
+}
+body.inside[data-mode=dark] #network #dock #tab-lens{
+  box-shadow:inset 0 0 0 1px #a6b8cd64,0 1px 3px var(--depth)
+}
+.inside #dock button svg{filter:none}
