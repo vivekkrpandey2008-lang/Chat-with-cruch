@@ -486,6 +486,23 @@ boot().catch(()=>{document.body.classList.remove('loading');const retry=el('butt
   const tabs=Array.from(dock.querySelectorAll('[data-tab]'),b=>b.dataset.tab);
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const clamp=x=>Math.max(0,Math.min(tabs.length-1,x));
+  const icons=Array.from(dock.querySelectorAll('[data-tab] svg'));
+  function pullIcons(position,speed){
+    icons.forEach((icon,i)=>{
+      const distance=position-i;
+      const proximity=Math.max(0,1-Math.abs(distance)/1.15);
+      const weight=proximity*proximity*(3-2*proximity);
+      const pull=(distance*17+Math.max(-3,Math.min(3,speed*10)))*weight;
+      icon.style.transform='translate3d('+pull+'px,'+(-3.6*weight)+'px,0) rotate('+(pull*.8)+'deg) scale('+(1+.18*weight)+')';
+    });
+  }
+  dock.addEventListener('click',event=>{
+    const icon=event.target.closest('[data-tab]')?.querySelector('svg');
+    if(!icon||reduced.matches||!icon.animate)return;
+    icon.animate([{transform:'translateY(1px) scale(.94)'},{transform:'translateY(-3px) scale(1.19)',offset:.4},
+      {transform:'translateY(.6px) scale(1.05)',offset:.77},{transform:'scale(1.09)'}],
+      {duration:340,easing:'ease-out'});
+  });
   let drag=null, blockClick=false;
   root.addEventListener('pointerdown',e=>{
     if(!e.isPrimary || e.button!==0 || dock.hidden)return;
@@ -519,6 +536,7 @@ boot().catch(()=>{document.body.classList.remove('loading');const retry=el('butt
       // Glasmio NavigationIndicatorGeometry.kt, adapted for CSS transforms.
       const dt=Math.max(8,e.timeStamp-(drag.lastTime||drag.time));
       const speed=(position-(drag.lastPos??drag.index))*16/dt;
+      pullIcons(position+overshoot,speed);
       drag.lastTime=e.timeStamp;drag.lastPos=position;
       const velocity=Math.min(.24,Math.abs(speed));
       const lift=1+16*(.45+.55*tension)/Math.max(1,drag.step);
@@ -534,6 +552,7 @@ boot().catch(()=>{document.body.classList.remove('loading');const retry=el('butt
     blockClick=true;
     root.classList.remove('gliding');
     lens.style.removeProperty('transform');
+    icons.forEach(icon=>icon.style.removeProperty('transform'));
     if(e.type!=='pointerup')return;
     const dx=e.clientX-d.x;
     const fast=Math.abs(dx)>28 && Math.abs(dx)/(e.timeStamp-d.time)>.55;

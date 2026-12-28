@@ -348,3 +348,16 @@ body.inside #network #dock::before{
 body.inside[data-mode=dark] #network #dock::before{
   box-shadow:inset 0 1.3px 1px #ffffff87,inset 1px 0 1px #ffffff30,inset 0 -1px 1px #ffffff22,0 0 0 .6px #0005
 }
+
+/* A fine inner contour, with no white light bands. */
+body.inside #network #dock #tab-lens{
+  box-shadow:inset 0 0 0 1.15px #65738569,0 1px 3px #192d4817;
+}
+body.inside[data-mode=dark] #network #dock #tab-lens{
+  box-shadow:inset 0 0 0 1.15px #c7d5e477,0 1px 3px #0003;
+}
+@media(prefers-reduced-motion:no-preference){
+  #network #dock button svg{transform-origin:center;transition:transform .38s cubic-bezier(.18,1.55,.32,1)}
+  #network.gliding #dock button svg{transition:transform 55ms linear;will-change:transform}
+  #network #dock button:active{transform:none;filter:none}
+}
