@@ -10,3 +10,4 @@ p{margin:.5rem 0}
 ol{padding-left:1.4rem}
 li{margin-bottom:.6rem}
 aside{background:#8881;border-radius:1rem;padding:1rem 1.2rem;margin-top:1.6rem}
+body{background:linear-gradient(145deg,#909bad20,transparent 60%) fixed}aside{box-shadow:inset 0 0 0 1px #9993,0 8px 24px #0001;backdrop-filter:blur(16px);border-radius:22px}

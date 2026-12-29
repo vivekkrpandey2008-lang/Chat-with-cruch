@@ -28,7 +28,7 @@ module.exports=({app,pool,query,route,hash,cookie,random,wss,grants,recovery})=>
     next();
   });
   router.get('/style.css',(req,res)=>res.sendFile(__dirname+'/admin.css'));
-  const layout=(title,body)=>`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Elomeno7</title><link rel="stylesheet" href="/admin/style.css"><body>${body}</body></html>`;
+  const layout=(title,body)=>`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Elomeno7</title><link rel="stylesheet" href="/admin/style.css"><link rel="stylesheet" href="/ui-kit.css"><script defer src="/ui-kit.js"></script><body class="console-ui">${body}</body></html>`;
   const login=(msg='')=>layout('Admin sign in',`<main class="entry"><form method="post" action="/admin/login"><b>Elomeno7 <small>ADMIN</small></b><h1>Sign in</h1><p>Community management</p><label>Admin password<input type="password" autocomplete="current-password" name="password" minlength="12" required></label><button>Sign in →</button><p role="alert">${msg}</p><a href="/">← Return to app</a></form></main>`);
   router.get('/login',(req,res)=>res.send(login()));
   router.use(express.urlencoded({extended:false,limit:'4kb'}));
