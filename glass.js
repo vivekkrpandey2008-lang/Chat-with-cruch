@@ -11,9 +11,13 @@
 
   // Adapted for Canvas/SVG from NEORUAA/Glasmio 0.1.7, Apache 2.0.
   // NativeGlassRefraction.kt + NavigationIndicatorGeometry.kt. See /Glasmio-LICENSE.txt.
-  function makeMap(w, h, r, b, magnify) {
-    const key = [w, h, r, b, magnify].join('x');
+  function makeMap(w, h, r, b, magnify, optical) {
+    const key = [w, h, r, b, magnify, optical].join('x');
     if (cache.has(key)) return cache.get(key);
+    if(optical){
+      const map=window.dockGlassMap?.(w,h,magnify);
+      if(map){cache.set(key,map);return map}
+    }
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     const x = c.getContext('2d'), img = x.createImageData(w, h), d = img.data;
     const hx = w / 2, hy = h / 2;
@@ -52,7 +56,7 @@
     const r = optical?Math.min(w,h)/2:Math.min(parseFloat(cs.borderTopLeftRadius) || 20, w / 2, h / 2);
     const b = optical?10:Math.max(8, Math.min(r * 0.9, Math.min(w, h) / 2 - 1, 28));
     const id = el.dataset.gid || (el.dataset.gid = 'lg' + (++n));
-    const s = optical?28:Math.round(b * 1.5), u = makeMap(w, h, r, b, magnify);
+    const s = optical?28:Math.round(b * 1.5), u = makeMap(w, h, r, b, magnify, optical);
     let f = document.getElementById(id);
     if (!f) { f = document.createElementNS(NS, 'filter'); f.id = id; defs.appendChild(f); }
     f.setAttribute('color-interpolation-filters', 'sRGB');
