@@ -6,7 +6,7 @@ body {
   --cut:inset 0 0 0 1px #9299ab35,inset 1px 1px 1px #ffffff65,0 6px 20px #1926460b;
   --frost:blur(17px) saturate(128%);
 }
-body[data-mode=dark],body[data-theme=dark]:not(.inside){
+body[data-mode=dark],html:not([data-theme=light]) body:not(.inside,.console-ui):has(#network){
   --pearl:#202125;--mist:#393b45;
   --cut:inset 0 0 0 1px #ffffff20,inset 1px 1px 1px #ffffff13,0 7px 22px #0002
 }
@@ -58,3 +58,75 @@ body :is(button,.soft,.upload):focus-visible{outline:2px solid currentColor;outl
   @keyframes pane-in{from{opacity:0;translate:0 12px;scale:.97}}
 }
 @media(prefers-reduced-transparency:reduce){body{--pane:var(--pearl);--frost:none}}
+
+/* Smoked and pearl glass share a softly shaded backdrop beneath the scroll view. */
+body.inside,body.console-ui,body:has(#start){
+  --shade:color-mix(in srgb,var(--mist) 78%,transparent);
+  --glaze:linear-gradient(125deg,#ffffff24,transparent 40%,#8590a00a 72%,#ffffff12);
+  background-image:
+    radial-gradient(ellipse 94% 70% at 105% 17%,var(--shade),transparent 82%),
+    radial-gradient(ellipse 85% 64% at -10% 72%,var(--shade),transparent 78%),
+    linear-gradient(135deg,transparent 18%,#8893a611 48%,transparent 69%)
+}
+body.inside #network :is(#items article,.chat-entry,#identity,.section-head,.empty),
+body.inside #screen-chat :is(.chat-topbar,.chat-input-row),body.console-ui :is(article,.metrics a,nav,.entry form){
+  background:var(--glaze),var(--pane);
+  box-shadow:var(--cut),inset -1px 0 1px #ffffff24,0 12px 32px #1a264009
+}
+body.inside #network .section-head{position:sticky;top:5px;z-index:2;backdrop-filter:blur(22px) saturate(145%)}
+body.inside #network #items article{border-radius:28px;padding-inline:10px}
+body.inside #items article .byline{padding:12px 6px}
+body.inside #items article .post-photo{border-radius:20px}
+body.inside #items article .reactions{padding-inline:5px}
+body.inside #network .chat-entry{border-radius:26px;margin-bottom:12px}
+body.inside #network .chat-entry .room-row{background:transparent;box-shadow:none}
+body.inside #network #identity{border-radius:30px;padding:20px 16px}
+body.inside #network #identity .profile-actions button{border-radius:25px;min-height:44px}
+body.inside #network #sources{border-radius:28px;padding:5px}
+body.inside #network #sources button{border-radius:24px}
+body.inside :is(#ig-grid,#items.tiles){gap:5px;margin-inline:0}
+body.inside :is(.tile,#ig-grid img){border-radius:12px;overflow:hidden}
+body.inside #screen-chat .chat-input-row{border-radius:30px}
+body.inside #screen-chat .chat-input{border-radius:22px;background:color-mix(in srgb,var(--wash) 64%,transparent)}
+body.inside #screen-chat .msg:not(.system,.image){border-radius:20px}
+body.inside #screen-chat .msg.me{border-bottom-right-radius:6px}
+body.inside #screen-chat .msg.peer{border-bottom-left-radius:6px}
+body #network :is(#signin,#account),body #settings,body #people,body #composer,body #post-view,body #setup-login,body .theme-menu,body .bg-picker{
+  border-radius:30px;box-shadow:var(--cut),0 22px 64px #0002;
+  -webkit-backdrop-filter:blur(26px) saturate(138%);backdrop-filter:blur(26px) saturate(138%)
+}
+body #network :is(#signin,#account){background:linear-gradient(145deg,#ffffff12,transparent 58%),color-mix(in srgb,var(--panel) 90%,transparent)}
+body #network :is(#signin,#account) h1{letter-spacing:-.05em}
+body #network :is(#return-login,#back-create,#cancel-edit),body #settings #cancel-login,body #network :is(#instagram,#more),body .bg-row .bg-act{
+  padding:12px 18px;border-radius:25px;background-color:var(--wash);box-shadow:var(--cut);font-weight:550
+}
+body #network :is(#return-login,#back-create){width:100%}
+body :is(#signin,#account,#setup-login,#people,#composer) :is(input:not([type=file]),textarea),
+body #settings :is(#modes,#get-code,#appeal,#logout,#save-login),body.console-ui :is(input,textarea,select),body:has(#start) :is(button,input){
+  border-radius:20px;box-shadow:var(--cut)
+}
+body #settings #save-login{background-color:var(--ink);color:var(--inverse)}
+body #settings #logout{background-color:color-mix(in srgb,#f54b55 10%,var(--pearl))}
+body #people header{background:transparent;backdrop-filter:blur(18px)}
+body #people #term{background:var(--wash)}
+body #post-view{overflow:auto}
+body.console-ui :is(nav a,button,summary),body:has(#start) .secondary{box-shadow:var(--cut);border-radius:24px}
+body.console-ui :is(nav a:not(.active),button:not(.danger,.entry button,.search button)){background:var(--pane)}
+body.console-ui :is(.metrics a,article,.entry form),body:has(#start) main{border-radius:26px}
+body.console-ui nav{padding:8px;gap:8px}
+@media(max-width:420px){
+  body.inside #column{padding-inline:12px}
+  body.inside #network #identity{column-gap:12px}
+  body.inside #network .section-head{padding:7px 9px 7px 16px}
+}
+@media(prefers-reduced-transparency:reduce),(forced-colors:active){
+  body [data-glass-host]{display:none}
+  body #network :is(#account,#signin),body.inside #network .section-head{background:var(--pearl)}
+}
+body #network :is(#return-login,#back-create,#cancel-edit,#more,#instagram),body #settings :is(#cancel-login,#get-code,#appeal),body .bg-row .bg-act{
+ background-color:var(--pearl);color:var(--ink)
+}
+body #network #signin input::placeholder{color:inherit;opacity:.68}
+body #btn-theme:has([data-glass-ready]){color:#191b21}
+body #settings #logout{color:#b42334;background-color:#ffe6ea}
+body.inside [data-glass-host]{--glass-tint:var(--pearl)}
